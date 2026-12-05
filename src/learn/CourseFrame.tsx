@@ -24,14 +24,7 @@ export function CourseFrame({
 }) {
   const staff = role === 'head_coach' || role === 'coach'
   return (
-    <CoachLayout
-      title={title}
-      eyebrow={eyebrow}
-      back={back}
-      account={account}
-      nav={staff}
-      className="max-w-3xl"
-    >
+    <CoachLayout title={title} eyebrow={eyebrow} back={back} account={account} nav={staff} narrow>
       {children}
     </CoachLayout>
   )

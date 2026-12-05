@@ -35,7 +35,8 @@ const lessons: CourseLesson[] = outline.modules.flatMap((mod, m) =>
     summary: l.summary,
     minutes: l.minutes,
     free: l.free === true,
-    ready: l.free === true,
+    // Every lesson is written; paid ones show locked, as they do for a Starter team.
+    ready: true,
   })),
 )
 
