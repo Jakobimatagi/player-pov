@@ -1,10 +1,25 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type MutableRefObject, type ReactNode } from 'react'
 import { ChevronLeft, ChevronRight, Crosshair, Pause, Play, Undo2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
 import type { ExportFile } from '../film/exportFiles'
 import { PLAYBACK_RATES } from '../playback/rates'
 import { formatClipTime, orderAngles, snapFromTime, stepFrame, type ChartClip } from './chartClips'
+
+/** What is playing, once its metadata has loaded: the angle, its file and the picture size. */
+export interface ClipMedia {
+  angle: string
+  file: ExportFile
+  width: number
+  height: number
+}
+
+/** Lets the page drive the player (seek to a weak point, read the time at the snap). */
+export interface ClipControls {
+  seek: (seconds: number) => void
+  pause: () => void
+  currentTime: () => number
+}
 
 const isTyping = (target: EventTarget | null) =>
   target instanceof HTMLElement &&
@@ -21,6 +36,10 @@ export function ClipPlayer({
   files,
   onSnap,
   snapBusy = false,
+  overlay,
+  controls,
+  onMedia,
+  onTime,
 }: {
   clip: ChartClip
   /** The local file for each angle that the coach's export has. */
@@ -28,6 +47,13 @@ export function ClipPlayer({
   /** Sets (ms) or clears (null) the snap on the clip. */
   onSnap: (snapMs: number | null) => void
   snapBusy?: boolean
+  /** Drawn over the picture, sized to the video's own pixels (calibration, seeding, tracks). */
+  overlay?: (media: ClipMedia) => ReactNode
+  controls?: MutableRefObject<ClipControls | null>
+  /** The playing angle and picture size, or null while nothing is loaded. */
+  onMedia?: (media: ClipMedia | null) => void
+  /** The playhead, in seconds, as it moves. */
+  onTime?: (seconds: number) => void
 }) {
   const angles = orderAngles(clip.files.map((f) => f.angle))
   const playable = angles.filter((a) => files.has(a))
@@ -49,6 +75,8 @@ export function ClipPlayer({
   const resumeAt = useRef(clip.snapMs != null ? clip.snapMs / 1000 : 0)
 
   const file = angle != null ? (files.get(angle) ?? null) : null
+  const [media, setMedia] = useState<ClipMedia | null>(null)
+  const shownMedia = media != null && media.file === file ? media : null
 
   const src = loaded != null && loaded.file === file ? loaded.url : null
   const error = playError ?? (loaded != null && loaded.file === file ? loaded.error : null)
@@ -79,6 +107,17 @@ export function ClipPlayer({
     if (video.current) video.current.playbackRate = rate
   }, [rate, src])
 
+  const report = useRef({ onMedia, onTime })
+  useEffect(() => {
+    report.current = { onMedia, onTime }
+  })
+  useEffect(() => {
+    report.current.onMedia?.(shownMedia)
+  }, [shownMedia])
+  useEffect(() => {
+    report.current.onTime?.(time)
+  }, [time])
+
   function seek(seconds: number) {
     const v = video.current
     if (v == null) return
@@ -99,6 +138,21 @@ export function ClipPlayer({
     if (v.paused) void v.play().catch(() => setPlaying(false))
     else v.pause()
   }
+
+  useEffect(() => {
+    if (controls == null) return
+    controls.current = {
+      seek: (seconds) => {
+        video.current?.pause()
+        seek(seconds)
+      },
+      pause: () => video.current?.pause(),
+      currentTime: () => video.current?.currentTime ?? 0,
+    }
+    return () => {
+      controls.current = null
+    }
+  }, [controls])
 
   function switchAngle(next: string) {
     if (next === angle) return
@@ -170,6 +224,8 @@ export function ClipPlayer({
             onLoadedMetadata={(e) => {
               const v = e.currentTarget
               setDuration(Number.isFinite(v.duration) ? v.duration : 0)
+              if (file != null && angle != null)
+                setMedia({ angle, file, width: v.videoWidth, height: v.videoHeight })
               v.playbackRate = rate
               const at = Math.min(resumeAt.current, v.duration || resumeAt.current)
               v.currentTime = at
@@ -191,6 +247,7 @@ export function ClipPlayer({
             {error ?? (file == null ? 'This angle is not in the export you opened.' : 'Opening…')}
           </p>
         )}
+        {src && shownMedia && overlay ? overlay(shownMedia) : null}
       </div>
       {error && src ? (
         <p role="alert" className="text-sm text-destructive">

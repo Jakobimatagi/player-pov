@@ -17,6 +17,8 @@ import {
   type PlayerRef,
 } from '../editor/state'
 import type { Folder } from '../playbook/folders'
+import { WeakPointNav } from '../editor/WeakPointNav'
+import type { TrackedPlay } from '../vision/toSource'
 import { playName, type ChartClip } from './chartClips'
 import { startChart } from './chartStart'
 
@@ -43,6 +45,9 @@ export function ChartEditor({
   templates,
   folders,
   onCharted,
+  tracked = null,
+  clipTime,
+  onSeek,
 }: {
   clip: ChartClip
   teamId: string | null
@@ -52,6 +57,12 @@ export function ChartEditor({
   folders: readonly Folder[]
   /** The clip now links this play. */
   onCharted: (playId: string) => void
+  /** A play the tracker drew from the clip; loading it replaces what is on the canvas. */
+  tracked?: TrackedPlay | null
+  /** The clip's playhead, so "Next weak point" starts from where the coach is watching. */
+  clipTime?: number
+  /** Seek the clip to a moment (seconds), for a weak point. */
+  onSeek?: (seconds: number) => void
 }) {
   const [start] = useState(() =>
     startChart({ name: playName(clip), side: clip.side, formation: clip.formation, templates }),
@@ -70,6 +81,29 @@ export function ChartEditor({
   const [width, setWidth] = useState(360)
   const box = useRef<HTMLDivElement>(null)
   const drag = useRef<Drag | null>(null)
+  // A tracked play replaced the canvas and isn't saved yet (load leaves `dirty` false).
+  const [trackedUnsaved, setTrackedUnsaved] = useState(false)
+
+  // Bring in a play the tracker drew, keeping this clip's saved play (if any) as its base, so
+  // saving makes a new version of it. Done while rendering, when `tracked` changes.
+  const [seenTracked, setSeenTracked] = useState(tracked)
+  if (tracked !== seenTracked) {
+    setSeenTracked(tracked)
+    if (tracked != null) {
+      dispatch({
+        type: 'load',
+        source: tracked.source,
+        look: tracked.look,
+        playId: state.playId,
+        baseVersion: state.baseVersion,
+        lookId: state.lookId,
+        lookBaseVersion: state.lookBaseVersion,
+        confidence: tracked.confidence,
+      })
+      setTrackedUnsaved(true)
+      setNotice('The tracked play is on the canvas. Check the flagged points, then save.')
+    }
+  }
 
   // Re-open the play this clip was charted into, so saving makes a new version of it.
   useEffect(() => {
@@ -227,6 +261,7 @@ export function ChartEditor({
         await linkClipPlay(clip.id, saved.playId)
         onCharted(saved.playId)
       }
+      setTrackedUnsaved(false)
       setNotice(first ? 'Saved as a draft and linked to this clip.' : 'Saved a new version.')
     } catch (err) {
       setError(
@@ -349,6 +384,15 @@ export function ChartEditor({
           : 'Drag a player to their alignment at the snap, or drag a route point.'}
       </p>
 
+      <WeakPointNav
+        state={state}
+        {...(clipTime != null ? { clipTime } : {})}
+        onJump={(point) => {
+          dispatch({ type: 'select', target: point.ref })
+          if (point.t != null) onSeek?.(point.t)
+        }}
+      />
+
       <div ref={box} className="min-w-0 overflow-hidden rounded-xl border">
         <EditorCanvas
           state={state}
@@ -400,14 +444,14 @@ export function ChartEditor({
             <Button
               type="button"
               variant="outline"
-              disabled={publishing || state.dirty}
-              title={state.dirty ? 'Save first' : undefined}
+              disabled={publishing || state.dirty || trackedUnsaved}
+              title={state.dirty || trackedUnsaved ? 'Save first' : undefined}
               onClick={() => void publish()}
             >
               <Send /> {publishing ? 'Publishing…' : 'Publish'}
             </Button>
           ) : null}
-          {state.dirty && state.playId != null ? (
+          {(state.dirty || trackedUnsaved) && state.playId != null ? (
             <span className="text-xs text-muted-foreground">Unsaved changes</span>
           ) : null}
         </div>
