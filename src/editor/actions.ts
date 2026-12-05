@@ -56,7 +56,14 @@ export type EditorAction =
   | { type: 'applyFormation'; side: SideKey; preset: string }
   | { type: 'setBall'; ball: PlaySource['ball'] }
   | { type: 'compiled'; issues: EditorIssue[] }
-  | { type: 'saved'; baseVersion: number; lookBaseVersion: number | null }
+  /** A first save also brings the new play's and look's ids. */
+  | {
+      type: 'saved'
+      baseVersion: number
+      lookBaseVersion: number | null
+      playId?: string
+      lookId?: string
+    }
   | { type: 'undo' }
   | { type: 'redo' }
   | { type: 'beginDrag' }
@@ -375,7 +382,14 @@ export function editorReducer(s: EditorState, a: EditorAction): EditorState {
     case 'compiled':
       return { ...s, issues: a.issues }
     case 'saved':
-      return { ...s, baseVersion: a.baseVersion, lookBaseVersion: a.lookBaseVersion, dirty: false }
+      return {
+        ...s,
+        playId: a.playId ?? s.playId,
+        lookId: a.lookId ?? s.lookId,
+        baseVersion: a.baseVersion,
+        lookBaseVersion: a.lookBaseVersion,
+        dirty: false,
+      }
     case 'undo': {
       const prev = s.past[s.past.length - 1]
       if (prev == null || s.dragging) return s

@@ -379,6 +379,21 @@ describe('editorReducer', () => {
     expect(s.lookBaseVersion).toBe(2)
   })
 
+  it('a first save records the new play and look ids', () => {
+    const s = editorReducer(fresh(), {
+      type: 'saved',
+      baseVersion: 1,
+      lookBaseVersion: 1,
+      playId: 'p1',
+      lookId: 'l1',
+    })
+    expect(s.playId).toBe('p1')
+    expect(s.lookId).toBe('l1')
+    const again = editorReducer(s, { type: 'saved', baseVersion: 2, lookBaseVersion: 1 })
+    expect(again.playId).toBe('p1')
+    expect(again.baseVersion).toBe(2)
+  })
+
   it('undo and redo walk the history; a new edit clears redo', () => {
     cover('undo')
     cover('redo')

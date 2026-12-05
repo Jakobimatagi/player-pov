@@ -1,6 +1,6 @@
 import { useEffect, useState, useSyncExternalStore, type DragEvent, type FormEvent } from 'react'
-import { Navigate } from 'react-router'
-import { FileArchive, FolderOpen, Save, X } from 'lucide-react'
+import { Link, Navigate, useNavigate } from 'react-router'
+import { FileArchive, FolderOpen, PenLine, Save, X } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
@@ -21,6 +21,7 @@ import {
   titleFromExportName,
   type ExportFile,
 } from './exportFiles'
+import { EXAMPLE_GAME, rememberExport } from '../chart/exportSession'
 import { formatGameDate } from './filmView'
 import { readExport, type ImportPlan, type ReadExport, type ReadPlay } from './hudlImport'
 import { describeRead, playStatus, playSummary, type PlayStatus } from './chartImportView'
@@ -83,6 +84,8 @@ export function ChartImportPage() {
   const [title, setTitle] = useState('')
   const [opponent, setOpponent] = useState('')
   const [gameDate, setGameDate] = useState('')
+  const [opened, setOpened] = useState<ExportFile[] | null>(null)
+  const navigate = useNavigate()
 
   useEffect(() => {
     startAuth()
@@ -112,6 +115,7 @@ export function ChartImportPage() {
         return
       }
       name = picked.name
+      setOpened(picked.files)
       setStage({ kind: 'reading', name, done: 0, total: 0 })
       const read = await readExport(picked.files, {
         readDuration: videoDurationMs,
@@ -176,11 +180,23 @@ export function ChartImportPage() {
     void open(() => filesFromDrop(e.dataTransfer))
   }
 
-  const busy = stage.kind === 'reading' || stage.kind === 'saving'
   const read = stage.kind === 'read' || stage.kind === 'saving' ? stage.read : null
 
+  /** Keeps the opened export in this tab and goes to the game's chart page. */
+  function chart(filmId: string) {
+    if (opened == null || read == null || stage.kind !== 'read') return
+    rememberExport({ filmId, name: stage.name, files: opened, read })
+    void navigate(`/chart/${filmId}`)
+  }
+
+  const busy = stage.kind === 'reading' || stage.kind === 'saving'
+
   return (
-    <CoachLayout title="Chart plays" eyebrow="Coach" account={snap.session?.user.email ?? 'Coach'}>
+    <CoachLayout
+      title="Chart from film"
+      eyebrow="Coach"
+      account={snap.session?.user.email ?? 'Coach'}
+    >
       <div className="grid gap-6">
         {demo ? (
           <p className="rounded-lg border border-dashed px-4 py-3 text-sm text-muted-foreground">
@@ -287,7 +303,13 @@ export function ChartImportPage() {
         {read ? (
           <>
             <ReadSummary read={read} plan={match?.plan ?? null} />
-            {demo ? null : match == null ? (
+            {demo ? (
+              <div>
+                <Button type="button" size="lg" disabled={busy} onClick={() => chart(EXAMPLE_GAME)}>
+                  <PenLine /> Chart these plays
+                </Button>
+              </div>
+            ) : match == null ? (
               <p className="text-sm text-muted-foreground">
                 Checking for a saved copy of this game…
               </p>
@@ -352,7 +374,7 @@ export function ChartImportPage() {
                     unit="plays"
                   />
                 ) : null}
-                <div>
+                <div className="flex flex-wrap gap-2">
                   <Button
                     type="submit"
                     size="lg"
@@ -370,6 +392,17 @@ export function ChartImportPage() {
                         ? 'Add new plays'
                         : `Save ${match.plan.add.length} plays`}
                   </Button>
+                  {match.filmId ? (
+                    <Button
+                      type="button"
+                      size="lg"
+                      variant="outline"
+                      disabled={busy}
+                      onClick={() => chart(match.filmId!)}
+                    >
+                      <PenLine /> Chart these plays
+                    </Button>
+                  ) : null}
                 </div>
               </form>
             )}
@@ -388,7 +421,9 @@ export function ChartImportPage() {
                   key={g.id}
                   className="flex flex-wrap items-baseline justify-between gap-2 rounded-xl border bg-card px-4 py-3"
                 >
-                  <span className="font-medium">{g.title}</span>
+                  <Link to={`/chart/${g.id}`} className="font-medium text-primary hover:underline">
+                    {g.title}
+                  </Link>
                   <span className="text-sm text-muted-foreground tabular-nums">
                     {[
                       g.opponent,
@@ -402,7 +437,8 @@ export function ChartImportPage() {
               ))}
             </ul>
             <p className="text-xs text-muted-foreground">
-              To chart a saved game, open its export again on this computer.
+              Open a game to chart it. Its clips play from the export on this computer, so the chart
+              page asks for the zip or folder if this tab hasn&apos;t opened it.
             </p>
           </section>
         ) : null}

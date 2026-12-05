@@ -6,7 +6,6 @@ import {
   Activity,
   ArrowLeft,
   BookOpen,
-  Clapperboard,
   FileVideo,
   House,
   ListOrdered,
@@ -58,8 +57,7 @@ function coachSections(): NavSection[] {
       items: [
         { to: '/', label: 'Home', icon: House, end: true },
         { to: '/playbook', label: 'Playbook', icon: BookOpen },
-        { to: '/film', label: 'Game film', icon: Clapperboard },
-        { to: '/chart', label: 'Chart plays', icon: FileVideo },
+        { to: '/chart', label: 'Chart from film', icon: FileVideo },
       ],
     },
     {

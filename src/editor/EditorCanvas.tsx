@@ -1,7 +1,7 @@
 import { useMemo, type PointerEvent } from 'react'
 import { FIELD_LENGTH, FIELD_WIDTH } from '../play/coords'
 import { fieldConfig, type FieldConfig } from '../field/fieldConfig'
-import { fieldToScreen, fitView, hitTest, type Hit, type View } from './hitTest'
+import { fieldToScreen, fitView, hitTest, screenToField, type Hit, type View } from './hitTest'
 import { chartLayout, isLegRef, type ChartPlayer, type EditorState } from './state'
 import { CHART_SIDE_COLORS } from '../theme/playerColors'
 import { useThemePalette } from '../theme/useScenePalette'
@@ -18,6 +18,10 @@ export interface EditorCanvasProps {
   ahead?: number
   /** Called on pointerdown with what was hit. The canvas itself never edits the chart. */
   onHit?: (hit: Hit) => void
+  /** While the pointer stays down after a hit: where it is, in absolute field yards. */
+  onDrag?: (at: { x: number; y: number }) => void
+  /** The pointer went up (or was cancelled) after a hit. */
+  onDragEnd?: () => void
 }
 
 function label(p: ChartPlayer, slot: string): string {
@@ -39,6 +43,8 @@ export function EditorCanvas({
   behind = 15,
   ahead = 25,
   onHit,
+  onDrag,
+  onDragEnd,
 }: EditorCanvasProps) {
   const theme = useThemePalette().editor
   // Field, lines and selection from the theme; each side's players and routes in its player colour.
@@ -91,7 +97,20 @@ export function EditorCanvas({
   const onPointerDown = (event: PointerEvent<SVGSVGElement>) => {
     if (onHit == null) return
     const box = event.currentTarget.getBoundingClientRect()
+    // Keep the pointer while it is down, so a drag that leaves the field still ends here.
+    if (onDrag != null || onDragEnd != null)
+      event.currentTarget.setPointerCapture?.(event.pointerId)
     onHit(hitTest(state, event.clientX - box.left, event.clientY - box.top, view, config, layout))
+  }
+  const onPointerMove = (event: PointerEvent<SVGSVGElement>) => {
+    if (onDrag == null || !event.currentTarget.hasPointerCapture?.(event.pointerId)) return
+    const box = event.currentTarget.getBoundingClientRect()
+    onDrag(screenToField(event.clientX - box.left, event.clientY - box.top, view))
+  }
+  const onPointerUp = (event: PointerEvent<SVGSVGElement>) => {
+    if (!event.currentTarget.hasPointerCapture?.(event.pointerId)) return
+    event.currentTarget.releasePointerCapture(event.pointerId)
+    onDragEnd?.()
   }
 
   const tl = at(0, FIELD_WIDTH)
@@ -106,6 +125,9 @@ export function EditorCanvas({
       aria-label={`Play chart: ${state.source.name}`}
       style={{ touchAction: 'none', display: 'block', background: colors.grass }}
       onPointerDown={onPointerDown}
+      onPointerMove={onPointerMove}
+      onPointerUp={onPointerUp}
+      onPointerCancel={onPointerUp}
     >
       <defs>
         <marker

@@ -93,7 +93,7 @@ describe('chart import page (no backend)', () => {
   )
 
   it('offers the zip and the folder, and says nothing is uploaded', () => {
-    expect(html).toContain('Chart plays')
+    expect(html).toContain('Chart from film')
     expect(html).toContain('Open a Hudl export')
     expect(html).toContain('Choose zip')
     expect(html).toContain('Choose folder')
