@@ -3,11 +3,15 @@ import { FIELD_LENGTH, FIELD_WIDTH } from '../play/coords'
 import { fieldConfig, type FieldConfig } from '../field/fieldConfig'
 import { fieldToScreen, fitView, hitTest, type Hit, type View } from './hitTest'
 import { chartLayout, isLegRef, type ChartPlayer, type EditorState } from './state'
+import { WEAK_BELOW, weakPoints } from './confidence'
 import { CHART_SIDE_COLORS } from '../theme/playerColors'
 import { useThemePalette } from '../theme/useScenePalette'
 
 export interface EditorCanvasProps {
-  state: Pick<EditorState, 'source' | 'look' | 'selection'>
+  state: Pick<EditorState, 'source' | 'look' | 'selection'> &
+    Partial<Pick<EditorState, 'confidence'>>
+  /** Tracked waypoints under this confidence are ringed for the coach to check. */
+  weakBelow?: number
   width: number
   height: number
   /** 90 (default) = vertical, offense moving up. 0 = horizontal, offense moving right. */
@@ -38,6 +42,7 @@ export function EditorCanvas({
   config = fieldConfig(),
   behind = 15,
   ahead = 25,
+  weakBelow = WEAK_BELOW,
   onHit,
 }: EditorCanvasProps) {
   const theme = useThemePalette().editor
@@ -47,6 +52,8 @@ export function EditorCanvas({
     line: theme.line,
     los: theme.los,
     selected: theme.select,
+    weak: theme.weak,
+    lost: theme.lost,
     ours: CHART_SIDE_COLORS.ours,
     oursText: CHART_SIDE_COLORS.oursText,
     theirs: CHART_SIDE_COLORS.theirs,
@@ -54,6 +61,14 @@ export function EditorCanvas({
     routeTheirs: CHART_SIDE_COLORS.theirs,
   }
   const layout = useMemo(() => chartLayout(state, config), [state, config])
+  const weak = useMemo(
+    () =>
+      weakPoints(
+        { source: state.source, look: state.look, confidence: state.confidence ?? null },
+        weakBelow,
+      ),
+    [state.source, state.look, state.confidence, weakBelow],
+  )
   const view: View = useMemo(
     () =>
       fitView(
@@ -279,6 +294,36 @@ export function EditorCanvas({
           )
         })}
       </g>
+      {weak.length > 0 && (
+        <g className="editor-weak">
+          {weak.map((w) => {
+            const p = layout.players.find(
+              (q) => q.ref.side === w.ref.side && q.ref.slot === w.ref.slot,
+            )
+            const point = p?.points[w.ref.leg + 1]
+            if (p == null || point == null) return null
+            const { px, py } = at(point.x, point.y)
+            const color = w.lost ? colors.lost : colors.weak
+            const what = w.ref.leg === -1 ? 'alignment' : `waypoint ${w.ref.leg + 1}`
+            return (
+              <circle
+                key={`${w.ref.side}:${w.ref.slot}:${w.ref.leg}`}
+                data-weak={`${w.ref.side}:${w.ref.slot}:${w.ref.leg}`}
+                data-lost={w.lost ? 'true' : undefined}
+                cx={px}
+                cy={py}
+                r={w.ref.leg === -1 ? radius + 4 : Math.max(6, radius * 0.6)}
+                fill="none"
+                stroke={color}
+                strokeWidth={2.5}
+                strokeDasharray={w.lost ? '4 3' : undefined}
+                role="img"
+                aria-label={`Check ${p.ref.slot} ${what}: ${w.lost ? 'player lost' : `confidence ${Math.round(w.conf * 100)}%`}`}
+              />
+            )
+          })}
+        </g>
+      )}
     </svg>
   )
 }

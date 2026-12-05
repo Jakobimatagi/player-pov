@@ -2,6 +2,7 @@ import { fieldConfig, type FieldConfig } from '../field/fieldConfig'
 import { alignOrigins } from '../play/compileSource'
 import type { Leg, LookPlayer, LookSource, PlaySource, SourcePlayer } from '../play/sourceTypes'
 import type { Position } from '../play/types'
+import type { TrackConfidence } from './confidence'
 
 /** = MAX_WAYPOINTS (12) - 1. Each leg adds one waypoint after the alignment point. */
 export const MAX_LEGS = 11
@@ -48,9 +49,11 @@ export interface EditorState {
   future: EditorSnapshot[]
   /** Last compile errors mapped by sourceMap. */
   issues: EditorIssue[]
+  /** Tracker confidence per waypoint, for a play charted from a clip (issue #103). */
+  confidence: TrackConfidence | null
 }
 
-export type EditorSnapshot = Pick<EditorState, 'source' | 'look' | 'name'>
+export type EditorSnapshot = Pick<EditorState, 'source' | 'look' | 'name' | 'confidence'>
 
 export interface EditorInit {
   source: PlaySource
@@ -59,6 +62,8 @@ export interface EditorInit {
   baseVersion?: number | null
   lookId?: string | null
   lookBaseVersion?: number | null
+  /** From `vision/toSource.ts` when the play was seeded from tracks. */
+  confidence?: TrackConfidence | null
 }
 
 export function createEditorState(init: EditorInit): EditorState {
@@ -78,6 +83,7 @@ export function createEditorState(init: EditorInit): EditorState {
     past: [],
     future: [],
     issues: [],
+    confidence: init.confidence ?? null,
   }
 }
 

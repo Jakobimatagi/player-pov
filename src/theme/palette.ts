@@ -61,6 +61,10 @@ export interface EditorPalette {
   line: string
   los: string
   select: string
+  /** A tracked waypoint with low confidence, to check against the clip. */
+  weak: string
+  /** A tracked waypoint where the player was lost. */
+  lost: string
 }
 
 /** The static 2D preview shown when WebGL is unavailable. */
@@ -119,6 +123,8 @@ export const PALETTE_TOKENS: { [G in keyof ThemePalette]: Spec<ThemePalette[G]> 
     line: '--editor-line',
     los: '--editor-scrimmage',
     select: '--editor-select',
+    weak: '--editor-weak',
+    lost: '--editor-lost',
   },
   preview: {
     field: '--preview-field',
@@ -171,6 +177,8 @@ export const FALLBACK_PALETTE: ThemePalette = {
     line: 'rgba(255,255,255,0.55)', // raw colour: Node/SSR fallback, mirrors src/index.css
     los: '#4aa3ff', // raw colour: Node/SSR fallback, mirrors src/index.css
     select: '#ffd84a', // raw colour: Node/SSR fallback, mirrors src/index.css
+    weak: '#ff9a3c', // raw colour: Node/SSR fallback, mirrors src/index.css
+    lost: '#ff4f7a', // raw colour: Node/SSR fallback, mirrors src/index.css
   },
   preview: {
     field: '#1d6b32', // raw colour: Node/SSR fallback, mirrors src/index.css
