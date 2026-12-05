@@ -1,4 +1,4 @@
--- Rollback for 20261214000000_retire_film_storage.sql: restores the schema of
+-- Rollback for 20261215000000_retire_film_storage.sql: restores the schema of
 -- 20261213000000_film_local_clips.sql (storage columns, quota, film add-on, player access,
 -- the film-storage access helpers). It does not restore any video.
 --
