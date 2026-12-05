@@ -1,198 +1,80 @@
 # Game film
 
-A coach uploads one video file per game and marks plays on it (issue #59). A marked play is a **clip**: a start and end time on that one file, plus breakdown tags. Nothing is cut or stored per play.
+Scheme HQ does not store game video. A coach opens a Hudl export on **Chart plays** (`/chart`); the clips are read in the browser and stay on the coach's computer. Only the game row, one clip row per play (breakdown fields and tags), each clip file's fingerprint and, later, the charted play reach Supabase (epic #97).
 
-| Piece          | Where                                                                                         |
-| -------------- | --------------------------------------------------------------------------------------------- |
-| Tables and RLS | `supabase/migrations/20261207000000_film.sql`, checked by `supabase/tests/film.test.sql`      |
-| Video storage  | A private Cloudflare R2 bucket, key `<team_id>/<film_id>/original`                            |
-| Signed URLs    | Edge Function `supabase/functions/film-storage`                                               |
-| Game film page | `/film` (`src/film/FilmPage.tsx`), in the coach nav under Playbook                            |
-| Browser side   | `src/data/film.ts` (create, resumable upload, playback URL, delete), `src/film/uploadPlan.ts` |
+| Piece          | Where                                                                                                                                                                                 |
+| -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Tables and RLS | `supabase/migrations/20261207000000_film.sql`, `20261213000000_film_local_clips.sql`, `20261214000000_retire_film_storage.sql`; `supabase/tests/film.test.sql`, `film_local.test.sql` |
+| Game film page | `/film` (`src/film/FilmPage.tsx`), in the coach nav under Playbook                                                                                                                    |
+| Import page    | `/chart` (`src/film/ChartImportPage.tsx`, `src/data/filmImport.ts`)                                                                                                                   |
+| Browser side   | `src/data/film.ts` (list, delete, pack weeks)                                                                                                                                         |
 
-The `/film` page adds, uploads, watches and deletes film. Play marking, the breakdown grid, Chart this play and the player clip view come later and get their scenarios here when they ship. Scenario 9 describes the Hudl export format, which is read in the browser and never uploaded. Scenario 10 is the `/chart` import that saves a game from an export without storing any video.
+## Stored video, retired (#104)
 
-## Why R2
-
-Supabase Free caps every uploaded file at 50 MB, and a game is 2 to 20 GB. R2 has no per-file cap that matters here, no egress fee (a whole team streaming the same game costs nothing extra), and a free tier of 10 GB stored, 1 million writes and 10 million reads a month. Supabase still holds every row and every access rule. The browser never sees R2 keys: the Edge Function asks the database (`public.film_object_allowed`, as the signed-in user) and then signs a URL that lasts an hour.
-
-v1 does not transcode. The original file is what streams, using HTTP range requests, so a clip seeks without downloading the game. MP4 with H.264 plays in every browser. Exporting at 720p (about 1 GB an hour) keeps a team inside the free 10 GB.
+Until #104 a coach uploaded one video per game to a Cloudflare R2 bucket through the `film-storage` Edge Function, with a per-team quota (`teams.film_quota_bytes`) and a 50 GB film add-on. Migration `20261214000000_retire_film_storage.sql` removed all of it: the storage columns (`storage_key`, `proxy_key`, `size_bytes`), the quota and add-on, the object-access functions and the player read path. A game uploaded before then keeps `source = 'upload'`, its clips and its play links; its video is gone. New film can only come from an export.
 
 ## Limits
 
-- One file is at most 20 GiB.
-- A team holds at most `teams.film_quota_bytes` (10 GiB by default, R2's free tier), counted from each film's declared size. The function checks the stored file matches the declared size, and marks the film `failed` and deletes the file if not. Only the service role changes a quota.
-- A film holds at most 500 clips, each at most 10 minutes, ending inside the film.
-- Free tier is per Cloudflare account, not per team. Watch **R2 → Metrics** in the Cloudflare dashboard as teams are added.
+- A film holds at most 500 clips, each at most 10 minutes. If the service role has set the film's `duration_ms`, a clip ends inside it.
+- On an export game each play number appears once.
+- `status` is `charting` or `done`; a coach who can edit the film sets it.
 
 ## Who can do what
 
-| Action                                              | Who                                                                                |
-| --------------------------------------------------- | ---------------------------------------------------------------------------------- |
-| Read film and clips                                 | Every coach on the team                                                            |
-| Add, rename or refile a film                        | A coach with edit rights on its folder (side rules, or a scout task on the folder) |
-| Upload the video                                    | Same, while the film is `uploading`                                                |
-| Delete a film (video, then row and clips)           | Same, through the function only. Clients have no delete grant on `film`            |
-| Set `ready` or `failed`, `proxy_key`, `duration_ms` | Service role only (the function, or a later transcode worker)                      |
-| Mark, edit and delete clips                         | Every coach on the team                                                            |
-| Read a clip, its film row and stream the film       | A player, only when the clip links to a published play assigned to them            |
-| Anything on another team's film                     | Nobody                                                                             |
-| Import a Hudl export game, delete it directly       | Same as adding a film; the clips never leave the coach's computer                  |
-| Read clip file names and fingerprints               | Every coach on the team; never players                                             |
+| Action                                    | Who                                                                                |
+| ----------------------------------------- | ---------------------------------------------------------------------------------- |
+| Read film and clips                       | Every coach on the team                                                            |
+| Add, rename, refile, set status or delete | A coach with edit rights on its folder (side rules, or a scout task on the folder) |
+| Set `duration_ms`                         | Service role only                                                                  |
+| Mark, edit and delete clips               | Every coach on the team                                                            |
+| Read clip file names and fingerprints     | Every coach on the team                                                            |
+| Read film, clips or files                 | Never a player: players learn from the 3D play they are assigned                   |
+| Anything on another team's film           | Nobody                                                                             |
 
-Known limit: a player allowed one clip can technically stream the whole game file, because a clip is a time range on it. The app only plays the clip range for them, and they still cannot list film or open any other film.
+## Scenario 1 — Mark plays
 
-## One-time setup
+**Preconditions:** A game saved from an export (Scenario 6).
 
-The app owner does this; it is not automated.
-
-1. In Cloudflare (free plan): **R2 → Create bucket**, name `player-pov-film`, location automatic. Leave public access off.
-2. Bucket **Settings → CORS policy**:
-
-   ```json
-   [
-     {
-       "AllowedOrigins": ["https://<production domain>", "http://127.0.0.1:5173"],
-       "AllowedMethods": ["GET", "HEAD", "PUT"],
-       "AllowedHeaders": ["content-type", "range"],
-       "ExposeHeaders": ["ETag", "Content-Length", "Content-Range", "Accept-Ranges"],
-       "MaxAgeSeconds": 3600
-     }
-   ]
-   ```
-
-   `ETag` must be exposed or resumable upload cannot finish.
-
-3. Bucket **Settings → Object lifecycle rules**: keep the default "Abort incomplete multipart uploads after 7 days" so abandoned uploads stop counting against storage.
-4. **R2 → Manage API tokens → Create API token**: Object Read & Write, this bucket only. Note the access key ID, the secret, and the account ID.
-5. Set the function secrets and deploy it (deploys are not in CI):
-
-   ```bash
-   supabase secrets set --project-ref bfaopibbbldsxvjprfdx --env-file supabase/functions/.env
-   ```
-
-   ```bash
-   supabase functions deploy film-storage --project-ref bfaopibbbldsxvjprfdx
-   ```
-
-`supabase/functions/.env` (not committed) holds `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY` and `R2_BUCKET_NAME`. The keys live in Supabase only, not in Vercel: the browser build never needs them. Locally, use the same file and run `supabase functions serve film-storage --env-file supabase/functions/.env`.
-
-## Scenario 1 — Add film to a pack week
-
-**Preconditions:** A scout pack exists (`scenarios/scout-packs.md` Scenario 1). Signed in as the head coach or the DC.
-
-**Steps:** Call `createFilm` (or insert a `film` row) with the pack's week folder, a title and `size_bytes = 4000000000`.
+**Steps:** As any coach, insert or edit clips with `play_number`, `start_ms`, `end_ms`, and some of side, down, distance, formation and coverage.
 
 **Expected:**
 
-- The row has `status = uploading`, `storage_key = <team_id>/<film_id>/original` and no `proxy_key`, whatever the client sent.
-- As the OC, the same insert on a defense pack is refused (`You can only add film to a folder you can edit.`).
-- A size over 20 GiB is refused (`one film file is at most 20 GiB`).
-- With the team's quota below what is already used plus the new size, the insert is refused with `team film storage is full (<used> of <quota> bytes used)`.
-
-## Scenario 2 — Upload, drop the connection, resume
-
-**Preconditions:** Setup done. Scenario 1 done with a real MP4 of at least 100 MB, its size as `size_bytes`.
-
-**Steps:**
-
-1. Call `uploadFilm(filmId, file, { onProgress })`.
-2. Partway through, turn off the network (DevTools → Network → Offline), then reload the page.
-3. Turn the network back on and call `uploadFilm` again with the same film and file.
-
-**Expected:**
-
-- Progress resumes from the parts already stored, not from zero (the first `onProgress` call after the reload is above 0).
-- When it finishes, the film is `ready` with `duration_ms` set and `proxy_key` equal to `storage_key`.
-- In the Cloudflare dashboard the bucket holds one object at `<team_id>/<film_id>/original`.
-- Uploading a `.avi` is refused (`Upload an MP4, MOV, M4V or WebM video`).
-- Declaring the wrong `size_bytes` ends with `The uploaded file is not the size that was declared`, the film `failed`, and no object left in the bucket.
-
-## Scenario 3 — Stream and seek
-
-**Preconditions:** Scenario 2 done.
-
-**Steps:** Call `filmPlaybackUrl(filmId)`, set the returned URL as a `<video>` source, and seek to 45:00.
-
-**Expected:** The video plays within about a second of the seek. DevTools shows `206 Partial Content` responses with `Range` requests, not a full download. After an hour the URL stops working and a new call returns a fresh one.
-
-## Scenario 4 — Mark plays
-
-**Preconditions:** The film is `ready`.
-
-**Steps:** As any coach, insert clips with `start_ms`, `end_ms`, and some of side, down, distance, formation and coverage.
-
-**Expected:**
-
-- Clips save. `end_ms` at or before `start_ms` is refused. `end_ms` past `duration_ms` is refused (`clip ends after the film does`).
+- Clips save. `end_ms` at or before `start_ms` is refused. A second clip with the same play number is refused (`play <n> is already on this film`).
 - Linking a clip to another team's film, play or scout look is refused (foreign key violation).
 - Moving a clip to another film is refused (`a clip stays on its film`).
+- Inserting a `film` row with `source = 'upload'` is refused (`film is no longer uploaded; import a Hudl export instead`).
 
-## Scenario 5 — Player access
+## Scenario 2 — Players never see film
 
-**Preconditions:** Scenario 4 done. One player has a published play assigned to them. Another has nothing assigned.
+**Preconditions:** Scenario 1 done. One player has a published play assigned to them, and a coach has linked a clip's `play_id` to it.
 
-**Steps:**
+**Steps:** As that player, select from `film`, `film_clips` and `film_clip_files`, and open `/film`.
 
-1. As the first player, select from `film` and `film_clips`, and call `filmPlaybackUrl`.
-2. As a coach, set one clip's `play_id` to the assigned play.
-3. As the first player, repeat step 1.
+**Expected:** No rows from any of them. The player still sees the assigned play in 3D. `/film` sends them to Home.
 
-**Expected:**
-
-- Step 1 returns no rows, and `filmPlaybackUrl` fails with `Film not found`.
-- Step 3 returns exactly that one clip and its film row, and `filmPlaybackUrl` returns a URL that plays.
-- The player with nothing assigned still sees nothing and gets no URL.
-- A player cannot insert or edit clips, and `deleteFilm` fails with `Not allowed`.
-
-## Scenario 6 — Delete and other teams
-
-**Preconditions:** Scenario 2 done.
+## Scenario 3 — Delete and other teams
 
 **Steps:**
 
-1. Signed in as Team B's head coach, select Team A's film and call `filmPlaybackUrl` and `deleteFilm` on it.
-2. As Team A's head coach, call `deleteFilm(filmId)`.
+1. Signed in as Team B's head coach, select and delete Team A's film.
+2. As the OC, delete a game filed in a defense week folder.
+3. As Team A's head coach, delete it from `/film` (trash button, then **Delete for good**).
 
-**Expected:**
+**Expected:** Steps 1 and 2 see or change nothing. Step 3 removes the game, its clips and its clip files. The clips on the coach's computer are not touched.
 
-- Step 1: no rows, and both calls fail with `Film not found`.
-- Step 2: the object is gone from the bucket (and any half-finished upload is aborted), then the film row and its clips are gone. A direct `delete from film` as a coach is refused (`permission denied`).
-
-## Scenario 7 — Game film page, no backend
+## Scenario 4 — Game film page, no backend
 
 **Preconditions:** `VITE_SUPABASE_URL` unset. Open `/film`.
 
 **Expected:**
 
 - The coach nav shows **Game film** under Playbook, lit on this page.
-- The note reads `Example film. Connect a backend and sign in as a coach to upload your own.`
-- **Team film storage** reads `3.9 GB of 10 GB used` with a bar.
-- **Add film** shows Video file, Title, Opponent, Game date and Scout pack week (`No scout packs yet`). **Upload film** is disabled.
-- **Team film** lists Lincoln at Central and Week 11 vs Eastside as `Ready` with **Watch**, and Scrimmage end zone as `Upload not finished` with **Resume upload** and `Choose the same file (922 MB) to continue from where it stopped.`
+- The note reads `Example film. Connect a backend and sign in as a coach to add your own.`
+- **Add a game** explains that clips stay on your computer and links to `/chart` with **Open a Hudl export**. There is no file input, upload or storage meter.
+- **Team film** lists Lincoln at Central (`Charting`) and Week 11 vs Eastside (`Done`), each with **Open export**, and Scrimmage end zone with `the video is no longer available here`.
 - At 375px wide there is no sideways scroll, and every button is reachable.
 
-## Scenario 8 — Upload from the page
-
-**Preconditions:** Setup done and `film-storage` deployed. Signed in as the head coach on `/film`, locally (`localhost:5173`) or on production.
-
-**Steps:**
-
-1. Choose an MP4 of a few hundred MB. The title fills in from the file name. Pick a scout pack week.
-2. Click **Upload film**. Partway through, click **Pause**, then **Resume**.
-3. Start a second upload, reload the page partway, then click **Resume upload** on its row and choose the same file.
-
-**Expected:**
-
-- The progress bar reads `Uploading · <sent> of <total> · <n>%`, `Paused · …` after Pause, and climbs again from where it stopped after Resume.
-- When done, the notice reads `<title> is ready to watch.`, the row shows `Ready`, and the storage bar grows by the file's size.
-- After the reload, the row shows `Upload not finished`. Resuming with the same file continues from the stored parts; a different file shows `Choose the same file you started with (<size>).`
-- **Watch** plays the video inline, and seeking jumps without a full download.
-- The trash button asks first (`Delete for good`, `This removes the video and every play marked on it. It cannot be undone.`); confirming removes the row and frees the storage.
-- A `.avi`, a file over 20 GB, or one bigger than the free storage is refused before anything uploads.
-- Signed in as a player, `/film` sends you to Home.
-
-## Scenario 9 — Hudl export format
+## Scenario 5 — Hudl export format
 
 Hudl clips are read in the coach's browser and never uploaded. Only the breakdown tags, and later the charted play, are saved. Each clip in an export is already one play, so nothing is joined or marked by time.
 
@@ -207,7 +89,7 @@ Hudl clips are read in the coach's browser and never uploaded. Only the breakdow
 
 **Expected**, on the Mountain Ridge vs Corner Canyon export (205 Wide clips, 203 End Zone clips, 205 breakdown rows): 205 plays, angles End Zone and Wide, no clips without a row, no rows without a clip, no duplicates. Plays 45 and 95 have only Wide.
 
-## Scenario 10 — Import a Hudl export on `/chart` (#98)
+## Scenario 6 — Import a Hudl export on `/chart` (#98)
 
 The coach opens **Chart plays** and drops the export zip or its folder (or uses **Choose zip** / **Choose folder**). Nothing video is uploaded. The browser reads the zip, groups the clips into plays, reads the breakdown, and saves only the game, each play's breakdown fields and each clip file's fingerprint.
 
@@ -217,7 +99,7 @@ The coach opens **Chart plays** and drops the export zip or its folder (or uses 
 
 **How it is stored** (migration `20261213000000_film_local_clips.sql`):
 
-- The game is a `film` row with `source = 'hudl_export'` and `status = 'local'`, and no `size_bytes`, `storage_key` or `proxy_key`. It doesn't count toward the storage quota, never touches the film-storage function (which refuses it), and its editor deletes it directly; uploaded film still can't be deleted by a client. The storage columns stay until #104.
+- The game is a `film` row with `source = 'hudl_export'` and `status = 'charting'` (`local` before #104). It has no file, size or storage key, and its editor deletes it directly.
 - Each play is one `film_clips` row. Because a play is its own file per angle, `start_ms`/`end_ms` are a time range **inside that play's clips**: 0 to the longest angle's length at import, which charting (#99) can trim. A local game holds each play number once.
 - The clip files are rows of `film_clip_files`: clip, angle, path inside the export, size and SHA-256. We chose a table over a `clip_file` column because a play has a file per angle and later tracking (#100+) works per angle. Staff only; players never see file names.
 
@@ -227,7 +109,7 @@ The coach opens **Chart plays** and drops the export zip or its folder (or uses 
 
 **Expected**, on the 205-play test export (Wide for every play, End Zone missing on 45 and 95):
 
-1. The first import creates one local game, 205 `film_clips` rows with the breakdown fields, and 408 `film_clip_files` rows, through RLS as a coach (`supabase/tests/film_local.test.sql`, `tests/hudl-import-save.test.ts`).
+1. The first import creates one game, 205 `film_clips` rows with the breakdown fields, and 408 `film_clip_files` rows, through RLS as a coach (`supabase/tests/film_local.test.sql`, `tests/hudl-import-save.test.ts`).
 2. Opening the same zip again says it is already saved, shows every play as Saved, and writes nothing.
 3. The devtools network tab shows no request carrying video bytes; the largest is a batch of 100 plays' metadata. Without a backend, reading the export makes no requests at all.
 

@@ -10,7 +10,6 @@ export type SubscriptionState = {
   plan: PaidPlan
   status: string
   periodEnd: string | null
-  filmBlocks: number
 }
 
 type Item = {
@@ -34,9 +33,6 @@ const PLANS: readonly string[] = ['team', 'program']
 export function subscriptionState(sub: StripeSubscription): SubscriptionState | null {
   const planItem = sub.items.data.find((i) => PLANS.includes(i.price.metadata?.plan ?? ''))
   if (planItem == null) return null
-  const filmBlocks = sub.items.data
-    .filter((i) => i.price.metadata?.addon === 'film_50gb')
-    .reduce((n, i) => n + (i.quantity ?? 1), 0)
   // Newer API versions keep the period on each item; older ones on the subscription.
   const periodEnd = planItem.current_period_end ?? sub.current_period_end ?? null
   return {
@@ -46,7 +42,6 @@ export function subscriptionState(sub: StripeSubscription): SubscriptionState | 
     plan: planItem.price.metadata?.plan as PaidPlan,
     status: sub.status,
     periodEnd: periodEnd == null ? null : new Date(periodEnd * 1000).toISOString(),
-    filmBlocks,
   }
 }
 

@@ -12,12 +12,12 @@ export const PAID_PLANS: readonly { id: PaidPlan; price: string; blurb: string }
     id: 'team',
     price: '$499 / year',
     blurb:
-      'Unlimited coaches, players and plays. Homework, scout packs, depth chart and 10 GB of film.',
+      'Unlimited coaches, players and plays. Homework, scout packs, depth chart and game film charting.',
   },
   {
     id: 'program',
     price: '$899 / year',
-    blurb: 'Everything in Team for up to 4 teams, 10 GB of film each, and a setup call.',
+    blurb: 'Everything in Team for up to 4 teams, and a setup call.',
   },
 ]
 
@@ -25,8 +25,7 @@ export const PAID_PLANS: readonly { id: PaidPlan; price: string; blurb: string }
 export const DEMO_BILLING: TeamBilling = {
   plan: 'starter',
   limits: { coaches: 1, players: 25, plays: 15 },
-  usage: { coaches: 1, players: 18, plays: 12, filmUsed: 0 },
-  filmQuota: 0,
+  usage: { coaches: 1, players: 18, plays: 12 },
   isHeadCoach: true,
   status: null,
   renewsAt: null,

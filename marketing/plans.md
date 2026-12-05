@@ -22,10 +22,8 @@ Recommended plans and prices for Scheme HQ, based on what the app costs to run (
 | **Homework and rep tracking**           | —                     | ✓                               | ✓                                                                     |
 | **Scout packs (weekly opponent looks)** | —                     | ✓                               | ✓                                                                     |
 | **Depth chart and activity**            | —                     | ✓                               | ✓                                                                     |
-| **Game film storage**                   | —                     | 10 GB                           | 10 GB per team (up to 40 GB)                                          |
+| **Game film charting (Hudl exports)**   | —                     | ✓                               | ✓                                                                     |
 | **Support**                             | Email                 | Email                           | Email, setup call                                                     |
-
-**Add-on: Extra film, $49 / year per 50 GB.**
 
 **Founding coach offer: 50% off for life for the first 10 teams** ($249 a year for Team, $449 for Program), in return for feedback and a quote we can use.
 
@@ -71,10 +69,9 @@ Stripe isn't connected yet. Its fee is the only cost that grows with every sale.
 - **Program pricing** lets a head coach buy once for every level, the way Hudl sells.
 - **Starter stays free and small** so a coach can try the 3D replay with a few plays before asking anyone for money. It costs us almost nothing: no film and a small database.
 
-### 4. Film is priced well above its cost
+### 4. Film costs us nothing to host
 
-- 50 GB of film costs us about $9 a year on Cloudflare R2. The add-on is $49.
-- Each paid team gets 10 GB, which matches the app's default limit per team, so no setting needs changing.
+- Game film is never stored: a coach opens a Hudl export in the browser and only play data is saved (#104). There is no film quota and no film add-on.
 
 ---
 

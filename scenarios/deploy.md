@@ -8,6 +8,8 @@ Vercel Hobby is for an unpaid personal pilot only. Move to Vercel Pro before any
 
 Billing runs on Stripe through two Edge Functions. Their secrets, the webhook endpoint and the deploy commands are in `scenarios/billing.md` (Setup). Stripe keys go in Supabase secrets only, never in Vercel.
 
+There is no video storage. Game film stays on the coach's computer (`scenarios/film.md`); the R2 bucket and the `film-storage` function were retired in #104, so no Cloudflare account, R2 secret or storage function is part of a deploy.
+
 Do not apply `supabase/seed.sql` on the hosted project. The password in that file is for the local demo only.
 
 ## Infra, in order
