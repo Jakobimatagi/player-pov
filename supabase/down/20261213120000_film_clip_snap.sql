@@ -1,4 +1,4 @@
--- Rollback for 20261214000000_film_clip_snap.sql: clips forget their snap time.
+-- Rollback for 20261213120000_film_clip_snap.sql: clips forget their snap time.
 
 begin;
 

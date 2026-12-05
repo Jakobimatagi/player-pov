@@ -1,5 +1,5 @@
 -- The snap time on a clip, set by the coach on the chart page (issue #99).
--- Rollback (not applied by supabase db push): supabase/down/20261214000000_film_clip_snap.sql
+-- Rollback (not applied by supabase db push): supabase/down/20261213120000_film_clip_snap.sql
 --
 -- snap_ms is a time inside the clip's own range, like start_ms and end_ms: for a clip from
 -- a Hudl export it is the time in that play's clip files (each angle starts at 0). Null

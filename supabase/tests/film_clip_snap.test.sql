@@ -2,7 +2,7 @@ begin;
 select plan(11);
 set local search_path = public, extensions, auth;
 
--- Snap time and charted play on a clip (20261214000000_film_clip_snap.sql). Team A: 11 head
+-- Snap time and charted play on a clip (20261213120000_film_clip_snap.sql). Team A: 11 head
 -- coach, 12 offensive coordinator, 13 QB. Team B: 21 head coach.
 create function pg_temp.make_user(uid uuid, email text)
 returns void
