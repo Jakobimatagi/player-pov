@@ -54,6 +54,14 @@ const router = createBrowserRouter([
           return { Component: DiagramEditorPage }
         },
       },
+      // Field calibration on a local clip (#100), until the chart page (#99) hosts it.
+      {
+        path: '/dev/calibrate',
+        lazy: async () => {
+          const { CalibratePage } = await import('../vision/CalibratePage')
+          return { Component: CalibratePage }
+        },
+      },
       { path: '/draw', element: <ToDiagram /> },
       { path: '/dev/editor', element: <ToDiagram /> },
     ],
