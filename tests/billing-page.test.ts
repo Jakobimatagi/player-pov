@@ -100,7 +100,8 @@ describe('billing page (no backend)', () => {
     expect(html).toContain('Starter')
     expect(html).toContain('18 of 25')
     expect(html).toContain('12 of 15')
-    expect(html).toContain('Not included')
+    expect(html).not.toContain('Not included') // the old Game film meter on Starter
+    expect(html).not.toMatch(/\d+ GB/)
     expect(html).toContain('Upgrade to Team')
     expect(html).toContain('Upgrade to Program')
     expect(html).not.toContain('Manage billing')

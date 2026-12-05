@@ -33,11 +33,32 @@ const FEATURES: readonly Feature[] = [
   },
 ]
 
+/**
+ * Charting from a Hudl export (#97) is not shipped yet. The Hudl section and plan rows marked
+ * `soon` carry a "Coming this season" tag; drop it when the chart page goes live.
+ */
+const HUDL_STEPS: readonly { title: string; body: string }[] = [
+  {
+    title: 'Drop in your Hudl export',
+    body: 'Download the game from Hudl as clips with the breakdown, then drag the zip or folder into your browser. No upload.',
+  },
+  {
+    title: 'Chart each play beside its clip',
+    body: 'The clip plays next to the editor while you draw the play, matched to its row in your breakdown.',
+  },
+  {
+    title: 'Video stays on your laptop',
+    body: `The film is read on your computer and never sent to ${BRAND.name}. Only the play you draw is saved, ready for your players in 3D.`,
+  },
+]
+
+type PlanRow = string | { off: string } | { text: string; soon: true }
+
 type Plan = {
   name: string
   price: string
   note: string
-  rows: readonly (string | { off: string })[]
+  rows: readonly PlanRow[]
   featured?: boolean
 }
 
@@ -53,7 +74,7 @@ const PLANS: readonly Plan[] = [
       'POV replay in 3D',
       'Draw plays, playbook, play sheets',
       { off: 'Homework and scout packs' },
-      { off: 'Game film' },
+      { off: 'Chart plays from your Hudl film' },
     ],
   },
   {
@@ -67,7 +88,7 @@ const PLANS: readonly Plan[] = [
       'Everything in Starter',
       'Homework and rep tracking',
       'Scout packs, depth chart, activity',
-      '10 GB of game film',
+      { text: 'Chart plays from your Hudl film', soon: true },
     ],
   },
   {
@@ -76,7 +97,7 @@ const PLANS: readonly Plan[] = [
     note: 'Up to 4 teams in one program',
     rows: [
       'Everything in Team, for 4 teams',
-      '10 GB of film per team',
+      { text: 'Chart from Hudl film for every team', soon: true },
       'Setup call with your staff',
     ],
   },
@@ -97,11 +118,14 @@ const FAQ: readonly { q: string; a: string }[] = [
   },
   {
     q: 'Does it replace our film service?',
-    a: `No. It sits next to it. Film breaks down what happened; ${BRAND.name} is where players learn what to do.`,
+    a: `No. Keep Hudl. ${BRAND.name} turns its film into plays your players learn in 3D. Charting straight from a Hudl export is coming this season, and the video never leaves your computer.`,
   },
 ]
 
 /** Solid ring for keyboard focus; the global default is too faint on the navy background. */
+const soonTag =
+  'inline-flex shrink-0 items-center rounded-full border border-border px-2 py-0.5 text-xs font-medium text-muted-foreground'
+
 const focusRing = 'rounded-sm focus-visible:focus-ring'
 const primary =
   'inline-flex h-11 items-center justify-center rounded-lg bg-primary px-5 font-medium text-primary-foreground hover:bg-primary/90 focus-visible:focus-ring'
@@ -195,29 +219,53 @@ export function LandingPage() {
           </div>
         </section>
 
-        <section className="mx-auto max-w-6xl px-4 py-16 sm:px-6" aria-labelledby="who">
-          <h2 id="who" className="font-display text-4xl font-extrabold tracking-tight uppercase">
-            Who it’s for
-          </h2>
-          <div className="mt-8 grid gap-4 md:grid-cols-2">
-            <div className="rounded-xl border border-border bg-card p-6">
-              <h3 className="text-lg font-semibold">Coaches</h3>
-              <p className="mt-2 text-muted-foreground">
-                Install plays faster, run scout weeks without the whiteboard, and know before
-                practice which players have learned the game plan.
-              </p>
-            </div>
-            <div className="rounded-xl border border-border bg-card p-6">
-              <h3 className="text-lg font-semibold">Players</h3>
-              <p className="mt-2 text-muted-foreground">
-                Open a play on your phone, watch it from your spot on the field, and rep it until it
-                sticks. Your coach sends the invite; there is nothing to buy.
-              </p>
+        <section className="mx-auto max-w-6xl px-4 py-16 sm:px-6" aria-labelledby="hudl">
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+            <h2 id="hudl" className="font-display text-4xl font-extrabold tracking-tight uppercase">
+              Chart from your Hudl film
+            </h2>
+            <span className={soonTag}>Coming this season</span>
+          </div>
+          <p className="mt-2 max-w-prose text-pretty text-muted-foreground">
+            Keep Hudl for film. Turn the plays on it into plays your players learn in 3D, without
+            sending the video anywhere.
+          </p>
+          <ol className="mt-8 grid gap-4 md:grid-cols-3">
+            {HUDL_STEPS.map((step, i) => (
+              <li key={step.title} className="rounded-xl border border-border bg-card p-6">
+                <p className="font-display text-3xl font-extrabold text-primary">{i + 1}</p>
+                <h3 className="mt-2 text-lg font-semibold">{step.title}</h3>
+                <p className="mt-2 text-pretty text-muted-foreground">{step.body}</p>
+              </li>
+            ))}
+          </ol>
+        </section>
+
+        <section className="border-t border-border bg-card/40" aria-labelledby="who">
+          <div className="mx-auto max-w-6xl px-4 py-16 sm:px-6">
+            <h2 id="who" className="font-display text-4xl font-extrabold tracking-tight uppercase">
+              Who it’s for
+            </h2>
+            <div className="mt-8 grid gap-4 md:grid-cols-2">
+              <div className="rounded-xl border border-border bg-card p-6">
+                <h3 className="text-lg font-semibold">Coaches</h3>
+                <p className="mt-2 text-muted-foreground">
+                  Install plays faster, run scout weeks without the whiteboard, and know before
+                  practice which players have learned the game plan.
+                </p>
+              </div>
+              <div className="rounded-xl border border-border bg-card p-6">
+                <h3 className="text-lg font-semibold">Players</h3>
+                <p className="mt-2 text-muted-foreground">
+                  Open a play on your phone, watch it from your spot on the field, and rep it until
+                  it sticks. Your coach sends the invite; there is nothing to buy.
+                </p>
+              </div>
             </div>
           </div>
         </section>
 
-        <section className="border-t border-border bg-card/40" aria-labelledby="plans">
+        <section className="border-t border-border" aria-labelledby="plans">
           <div className="mx-auto max-w-6xl px-4 py-16 sm:px-6">
             <h2
               id="plans"
@@ -249,6 +297,13 @@ export function LandingPage() {
                           <Check className="mt-0.5 size-4 shrink-0 text-success" aria-hidden />
                           {row}
                         </li>
+                      ) : 'text' in row ? (
+                        <li key={row.text} className="flex gap-2">
+                          <Check className="mt-0.5 size-4 shrink-0 text-success" aria-hidden />
+                          <span>
+                            {row.text} <span className={soonTag}>Coming this season</span>
+                          </span>
+                        </li>
                       ) : (
                         <li key={row.off} className="flex gap-2 text-muted-foreground">
                           <Minus className="mt-0.5 size-4 shrink-0" aria-hidden />
@@ -274,7 +329,7 @@ export function LandingPage() {
             </div>
             <p className="mt-4 text-sm text-muted-foreground">
               {CHECKOUT_ENABLED
-                ? 'Need more film? Add 50 GB for $49 a year.'
+                ? 'Plans renew yearly. Schools can pay by invoice against a purchase order.'
                 : 'Paid plans open soon. Start free today; everything you build carries over when you upgrade.'}
             </p>
           </div>

@@ -14,6 +14,16 @@ describe('landing page', () => {
     expect(html).toContain('Start free')
   })
 
+  it('sells charting from Hudl film, not film storage, and marks it as not shipped yet', () => {
+    expect(html).not.toMatch(/\d+ GB/)
+    expect(html).not.toContain('Need more film')
+    expect(html).toContain('Chart plays from your Hudl film')
+    expect(html).toContain('Keep Hudl.')
+    expect(html).toContain('never leaves your computer')
+    // Starter's row is off; Team, Program and the Hudl section carry the tag.
+    expect(html.match(/Coming this season/g)).toHaveLength(3)
+  })
+
   it('gives every image alt text', () => {
     const images = html.match(/<img [^>]*>/g) ?? []
     expect(images.length).toBeGreaterThan(0)

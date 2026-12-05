@@ -18,7 +18,9 @@ Decided 2026-11-22 (issue #73). The product's name and pitch live in code in `sr
 
 - **Who:** high school football coaching staffs (head coach, coordinators, position coaches) and their players.
 - **What:** install the playbook, get every player learning it in 3D from their own position as homework, and build scout packs to prep for each opponent.
-- **Against Hudl:** Hudl is film, breaking down what happened. Scheme HQ is the playbook and the prep, so players know what to do before Friday. It sits next to a film service rather than replacing it.
+- **Against Hudl:** keep Hudl for film. Scheme HQ turns that film into plays players learn in 3D: the coach drops a Hudl export into the browser and charts each play beside its clip. It sits next to a film service rather than replacing it, and it does not store film.
+- **Privacy:** the video stays on the coach's computer. The export is read in the browser and never uploaded; only the drawn play (and the game and clip details needed to find it again) is saved. Say it plainly: "Your film never leaves your laptop."
+- **Until charting ships** (#98, #99), copy calls it "coming this season". Don't describe it as live.
 - **Tagline:** Install it. Learn it. Win Friday.
 - **Voice:** a sharp coordinator talking to the staff: short, direct, football-literate, no corporate filler. Sentence case in the UI; uppercase only for display headings and the wordmark.
 
