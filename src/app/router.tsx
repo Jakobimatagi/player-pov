@@ -62,6 +62,14 @@ const router = createBrowserRouter([
           return { Component: CalibratePage }
         },
       },
+      // Player detection timing on a local clip (#101), until assisted tracking hosts it.
+      {
+        path: '/dev/detect',
+        lazy: async () => {
+          const { DetectPage } = await import('../vision/DetectPage')
+          return { Component: DetectPage }
+        },
+      },
       { path: '/draw', element: <ToDiagram /> },
       { path: '/dev/editor', element: <ToDiagram /> },
     ],

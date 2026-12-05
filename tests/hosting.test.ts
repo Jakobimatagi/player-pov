@@ -82,5 +82,11 @@ describe('hosting', () => {
     expect(scan('require("node:fs")').status).toBe(1)
     expect(scan("import('node:path')").status).toBe(1)
     expect(scan('import x from`node:url`').status).toBe(1)
+    // ONNX Runtime Web's guarded Node-only CPU count passes; any other use of node:os does not.
+    const ort =
+      'let e=typeof navigator>`u`?se(`node:os`).cpus().length:navigator.hardwareConcurrency;'
+    expect(scan(ort).status).toBe(0)
+    expect(scan(`${ort}se("node:os").cpus()`).status).toBe(1)
+    expect(scan('se(`node:os`).cpus().length').status).toBe(1)
   })
 })
