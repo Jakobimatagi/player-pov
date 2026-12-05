@@ -50,6 +50,9 @@ function brandManifest(): Plugin {
 
 export default defineConfig({
   plugins: [react(), tailwindcss(), brandHtml(), brandManifest()],
+  // ES module workers keep dynamic imports as separate chunks, so the detection worker loads
+  // ONNX Runtime only when it is first initialised (issue #101).
+  worker: { format: 'es' },
   resolve: {
     alias: { '@': fileURLToPath(new URL('./src', import.meta.url)) },
   },

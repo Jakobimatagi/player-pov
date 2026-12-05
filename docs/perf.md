@@ -29,3 +29,17 @@ Same machine, after blocky players. The facemask is DOM and adds no draw call. P
 | Texture    | One 1024² jersey atlas, RGBA, 4 MiB                   |
 
 The p95 gate is unchanged: this SwiftShader run is not a Celeron, and a 10 minute soak was not captured. On the earlier phase 1 run the ladder had already left L0 because frame time sat above 19 ms.
+
+## Player detection (issue #101)
+
+Not measured yet. These numbers need a real Hudl clip and a mid-range laptop with WebGPU, and neither was available when the detector landed.
+
+Gate: one 8 second clip in under 15 s on WebGPU, with no main-thread long task over 100 ms. Record the WASM time too.
+
+How to measure: run `npm run fetch-model`, then `npm run dev`, and open `/dev/detect`. Open a clip, pick a backend and press **Detect players**. Run it twice, because the first run includes the model download and later runs read it from the cache. The page prints a row for the table below. Long tasks are counted with `PerformanceObserver('longtask')`, which works in Chromium only.
+
+| Model | Backend | Decode | Clip | Frames | Wall | Run mean | Run p95 | Long tasks |
+| ----- | ------- | ------ | ---- | ------ | ---- | -------- | ------- | ---------- |
+|       |         |        |      |        |      |          |         |            |
+
+Machine, browser and clip go under the table.

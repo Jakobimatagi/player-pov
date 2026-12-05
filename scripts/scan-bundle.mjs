@@ -18,7 +18,14 @@ export function scanText(text) {
   if (/service_role|SUPABASE_SERVICE_ROLE|sb_secret_/.test(text)) hits.push('service role marker')
   // A Node built-in is imported by a quoted specifier: "node:fs", 'node:fs' or `node:fs`.
   // A bare `node:` is a minified object key (`{a:1,node:t}`), which libraries use freely.
-  if (/["'`]node:[a-z]/.test(text)) hits.push('node: import')
+  // One known exception: ONNX Runtime Web (issue #101, detection worker) counts CPUs with
+  // `typeof navigator > 'u' ? require('node:os').cpus().length : navigator.hardwareConcurrency`,
+  // a Node-only branch that never runs in a browser. Only that exact guarded form is skipped.
+  const browserText = text.replace(
+    /typeof navigator\s*>\s*["'`]u["'`]\s*\?\s*[\w$]+\(["'`]node:os["'`]\)\.cpus\(\)\.length\s*:\s*navigator\.hardwareConcurrency/g,
+    '',
+  )
+  if (/["'`]node:[a-z]/.test(browserText)) hits.push('node: import')
   for (const token of text.match(jwtPattern) ?? []) {
     try {
       if (payloadRole(token) === 'service_role') hits.push('JWT role is service_role')
