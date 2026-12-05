@@ -1,0 +1,327 @@
+import { useEffect, useRef, useState } from 'react'
+import { ChevronLeft, ChevronRight, Crosshair, Pause, Play, Undo2 } from 'lucide-react'
+import { Button } from '@/components/ui/button'
+import { cn } from '@/lib/utils'
+import type { ExportFile } from '../film/exportFiles'
+import { PLAYBACK_RATES } from '../playback/rates'
+import { formatClipTime, orderAngles, snapFromTime, stepFrame, type ChartClip } from './chartClips'
+
+const isTyping = (target: EventTarget | null) =>
+  target instanceof HTMLElement &&
+  (/^(INPUT|SELECT|TEXTAREA)$/.test(target.tagName) || target.isContentEditable)
+
+/**
+ * One clip from the export, played from a local object URL: angle switch, frame steps
+ * (`,` and `.`), playback rates and the snap. The video box is a relative container with
+ * the video `absolute inset-0 object-contain`, so an overlay drawn over the picture (field
+ * calibration, #100) lines up with it.
+ */
+export function ClipPlayer({
+  clip,
+  files,
+  onSnap,
+  snapBusy = false,
+}: {
+  clip: ChartClip
+  /** The local file for each angle that the coach's export has. */
+  files: ReadonlyMap<string, ExportFile>
+  /** Sets (ms) or clears (null) the snap on the clip. */
+  onSnap: (snapMs: number | null) => void
+  snapBusy?: boolean
+}) {
+  const angles = orderAngles(clip.files.map((f) => f.angle))
+  const playable = angles.filter((a) => files.has(a))
+  const [angle, setAngle] = useState<string | null>(playable[0] ?? null)
+  // The object URL (or why it failed) for the file it was made from.
+  const [loaded, setLoaded] = useState<{
+    file: ExportFile
+    url: string | null
+    error: string | null
+  } | null>(null)
+  const [playError, setPlayError] = useState<string | null>(null)
+  const [playing, setPlaying] = useState(false)
+  const [time, setTime] = useState(0)
+  const [duration, setDuration] = useState(0)
+  const [rate, setRate] = useState(1)
+  const video = useRef<HTMLVideoElement>(null)
+  // Where to put the playhead once the next file has loaded: the snap for a new clip,
+  // the same moment when only the angle changed.
+  const resumeAt = useRef(clip.snapMs != null ? clip.snapMs / 1000 : 0)
+
+  const file = angle != null ? (files.get(angle) ?? null) : null
+
+  const src = loaded != null && loaded.file === file ? loaded.url : null
+  const error = playError ?? (loaded != null && loaded.file === file ? loaded.error : null)
+
+  useEffect(() => {
+    if (file == null) return
+    let url: string | null = null
+    let cancelled = false
+    file.open().then(
+      (blob) => {
+        if (cancelled) return
+        url = URL.createObjectURL(blob)
+        setPlayError(null)
+        setLoaded({ file, url, error: null })
+      },
+      () => {
+        if (!cancelled)
+          setLoaded({ file, url: null, error: 'Could not open this clip from the export.' })
+      },
+    )
+    return () => {
+      cancelled = true
+      if (url) URL.revokeObjectURL(url)
+    }
+  }, [file])
+
+  useEffect(() => {
+    if (video.current) video.current.playbackRate = rate
+  }, [rate, src])
+
+  function seek(seconds: number) {
+    const v = video.current
+    if (v == null) return
+    v.currentTime = seconds
+    setTime(seconds)
+  }
+
+  function step(dir: -1 | 1) {
+    const v = video.current
+    if (v == null) return
+    v.pause()
+    seek(stepFrame(v.currentTime, dir, v.duration))
+  }
+
+  function toggle() {
+    const v = video.current
+    if (v == null) return
+    if (v.paused) void v.play().catch(() => setPlaying(false))
+    else v.pause()
+  }
+
+  function switchAngle(next: string) {
+    if (next === angle) return
+    resumeAt.current = video.current?.currentTime ?? 0
+    setPlaying(false)
+    setAngle(next)
+  }
+
+  // Latest handlers for the one window listener.
+  const keys = useRef({ step, toggle })
+  useEffect(() => {
+    keys.current = { step, toggle }
+  })
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (isTyping(event.target) || event.metaKey || event.ctrlKey || event.altKey) return
+      if (event.key === ',') {
+        event.preventDefault()
+        keys.current.step(-1)
+      } else if (event.key === '.') {
+        event.preventDefault()
+        keys.current.step(1)
+      } else if (event.key === 'k' || event.key === 'K') {
+        event.preventDefault()
+        keys.current.toggle()
+      }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [])
+
+  const snapSeconds = clip.snapMs != null ? clip.snapMs / 1000 : null
+  const length = duration || clip.endMs / 1000
+
+  return (
+    <div className="grid min-w-0 gap-3">
+      {angles.length > 1 ? (
+        <div role="group" aria-label="Camera angle" className="flex flex-wrap gap-1.5">
+          {angles.map((a) => (
+            <Button
+              key={a}
+              type="button"
+              size="sm"
+              variant={a === angle ? 'default' : 'outline'}
+              aria-pressed={a === angle}
+              disabled={!files.has(a)}
+              title={files.has(a) ? undefined : 'Not in the export you opened'}
+              onClick={() => switchAngle(a)}
+            >
+              {a}
+            </Button>
+          ))}
+        </div>
+      ) : null}
+
+      <div
+        className="relative aspect-video w-full overflow-hidden rounded-xl bg-black"
+        data-testid="clip-box"
+      >
+        {src ? (
+          <video
+            key={src}
+            ref={video}
+            src={src}
+            className="absolute inset-0 size-full object-contain"
+            playsInline
+            preload="auto"
+            aria-label={`Play ${clip.playNumber ?? ''} · ${angle ?? ''}`}
+            onLoadedMetadata={(e) => {
+              const v = e.currentTarget
+              setDuration(Number.isFinite(v.duration) ? v.duration : 0)
+              v.playbackRate = rate
+              const at = Math.min(resumeAt.current, v.duration || resumeAt.current)
+              v.currentTime = at
+              setTime(at)
+            }}
+            onTimeUpdate={(e) => setTime(e.currentTarget.currentTime)}
+            onSeeked={(e) => setTime(e.currentTarget.currentTime)}
+            onPlay={() => setPlaying(true)}
+            onPause={() => setPlaying(false)}
+            onEnded={() => setPlaying(false)}
+            onError={() =>
+              setPlayError(
+                'This browser cannot play this clip. Hudl exports MP4 (H.264), which it should.',
+              )
+            }
+          />
+        ) : (
+          <p className="absolute inset-0 grid place-items-center p-4 text-center text-sm text-muted-foreground">
+            {error ?? (file == null ? 'This angle is not in the export you opened.' : 'Opening…')}
+          </p>
+        )}
+      </div>
+      {error && src ? (
+        <p role="alert" className="text-sm text-destructive">
+          {error}
+        </p>
+      ) : null}
+
+      <div className="grid gap-2">
+        <div className="relative">
+          <input
+            type="range"
+            aria-label="Playhead"
+            min={0}
+            max={length || 1}
+            step={0.001}
+            value={Math.min(time, length || 1)}
+            disabled={!src}
+            onChange={(e) => {
+              video.current?.pause()
+              seek(Number(e.target.value))
+            }}
+            className="w-full accent-primary"
+          />
+          {snapSeconds != null && length > 0 ? (
+            <span
+              aria-hidden="true"
+              className="pointer-events-none absolute top-0 h-full w-0.5 rounded bg-primary"
+              style={{ left: `${Math.min(100, (snapSeconds / length) * 100)}%` }}
+            />
+          ) : null}
+        </div>
+        <div className="flex flex-wrap items-center gap-1.5">
+          <Button
+            type="button"
+            size="icon-sm"
+            variant="outline"
+            aria-label="Back one frame (,)"
+            title="Back one frame (,)"
+            disabled={!src}
+            onClick={() => step(-1)}
+          >
+            <ChevronLeft />
+          </Button>
+          <Button
+            type="button"
+            size="icon-sm"
+            aria-label={playing ? 'Pause (K)' : 'Play (K)'}
+            title={playing ? 'Pause (K)' : 'Play (K)'}
+            disabled={!src}
+            onClick={toggle}
+          >
+            {playing ? <Pause /> : <Play />}
+          </Button>
+          <Button
+            type="button"
+            size="icon-sm"
+            variant="outline"
+            aria-label="Forward one frame (.)"
+            title="Forward one frame (.)"
+            disabled={!src}
+            onClick={() => step(1)}
+          >
+            <ChevronRight />
+          </Button>
+          <span className="min-w-[7.5rem] px-1 text-sm text-muted-foreground tabular-nums">
+            {formatClipTime(time)} / {formatClipTime(length)}
+          </span>
+          <div role="group" aria-label="Playback speed" className="flex flex-wrap gap-1">
+            {PLAYBACK_RATES.map((r) => (
+              <button
+                key={r}
+                type="button"
+                aria-pressed={r === rate}
+                onClick={() => setRate(r)}
+                className={cn(
+                  'h-7 rounded-md border px-2 text-xs font-medium tabular-nums',
+                  r === rate
+                    ? 'border-primary bg-primary text-primary-foreground'
+                    : 'border-control bg-background hover:bg-muted',
+                )}
+              >
+                {r}×
+              </button>
+            ))}
+          </div>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <Button
+            type="button"
+            size="sm"
+            disabled={!src || snapBusy}
+            onClick={() => onSnap(snapFromTime(clip, video.current?.currentTime ?? time))}
+          >
+            <Crosshair /> Set snap
+          </Button>
+          {snapSeconds != null ? (
+            <>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                disabled={!src}
+                onClick={() => {
+                  video.current?.pause()
+                  seek(snapSeconds)
+                }}
+              >
+                <Undo2 /> Go to snap
+              </Button>
+              <span className="text-sm text-muted-foreground tabular-nums">
+                Snap at {formatClipTime(snapSeconds)}
+              </span>
+              <button
+                type="button"
+                className="text-sm text-muted-foreground underline-offset-2 hover:text-foreground hover:underline"
+                disabled={snapBusy}
+                onClick={() => onSnap(null)}
+              >
+                Clear
+              </button>
+            </>
+          ) : (
+            <span className="text-sm text-muted-foreground">
+              Step to the frame the ball moves, then set the snap.
+            </span>
+          )}
+        </div>
+        <p className="text-xs text-muted-foreground">
+          Keys: <kbd>,</kbd> and <kbd>.</kbd> step a frame, <kbd>K</kbd> plays and pauses.
+        </p>
+      </div>
+    </div>
+  )
+}

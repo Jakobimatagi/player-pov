@@ -522,6 +522,7 @@ export type Database = {
           coverage: string | null
           result: string | null
           gain_loss: number | null
+          snap_ms: number | null
           play_id: string | null
           look_id: string | null
           tags: Json
@@ -547,6 +548,7 @@ export type Database = {
           coverage?: string | null
           result?: string | null
           gain_loss?: number | null
+          snap_ms?: number | null
           play_id?: string | null
           look_id?: string | null
           tags?: Json
@@ -567,6 +569,7 @@ export type Database = {
           coverage?: string | null
           result?: string | null
           gain_loss?: number | null
+          snap_ms?: number | null
           play_id?: string | null
           look_id?: string | null
           tags?: Json

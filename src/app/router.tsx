@@ -7,6 +7,7 @@ import {
   SignupPage,
 } from '../auth/pages'
 import { HomePage, SessionLayout, WatchPage } from './HomeGate'
+import { ChartPage } from '../chart/ChartPage'
 import { ChartImportPage } from '../film/ChartImportPage'
 import { FilmPage } from '../film/FilmPage'
 import { PlaybookPage } from '../playbook/PlaybookPage'
@@ -45,6 +46,7 @@ const router = createBrowserRouter([
       { path: '/playbook', element: <PlaybookPage /> },
       { path: '/film', element: <FilmPage /> },
       { path: '/chart', element: <ChartImportPage /> },
+      { path: '/chart/:gameId', element: <ChartPage /> },
       { path: '/plays/:playId', element: <PlaySheetPage /> },
       { path: '/plays/:playId/reps', element: <RepsPage /> },
       { path: '/homework/:assignmentId', element: <HomeworkPage /> },

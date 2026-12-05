@@ -7,7 +7,7 @@ A coach uploads one video file per game and marks plays on it (issue #59). A mar
 | Tables and RLS | `supabase/migrations/20261207000000_film.sql`, checked by `supabase/tests/film.test.sql`      |
 | Video storage  | A private Cloudflare R2 bucket, key `<team_id>/<film_id>/original`                            |
 | Signed URLs    | Edge Function `supabase/functions/film-storage`                                               |
-| Game film page | `/film` (`src/film/FilmPage.tsx`), in the coach nav under Playbook                            |
+| Game film page | `/film` (`src/film/FilmPage.tsx`), games and clips (metadata only); no longer in the nav      |
 | Browser side   | `src/data/film.ts` (create, resumable upload, playback URL, delete), `src/film/uploadPlan.ts` |
 
 The `/film` page adds, uploads, watches and deletes film. Play marking, the breakdown grid, Chart this play and the player clip view come later and get their scenarios here when they ship. Scenario 9 describes the Hudl export format, which is read in the browser and never uploaded. Scenario 10 is the `/chart` import that saves a game from an export without storing any video.
@@ -165,7 +165,7 @@ The app owner does this; it is not automated.
 
 **Expected:**
 
-- The coach nav shows **Game film** under Playbook, lit on this page.
+- The coach nav shows **Chart from film** under Playbook (it replaced **Game film**; `/film` still opens this page).
 - The note reads `Example film. Connect a backend and sign in as a coach to upload your own.`
 - **Team film storage** reads `3.9 GB of 10 GB used` with a bar.
 - **Add film** shows Video file, Title, Opponent, Game date and Scout pack week (`No scout packs yet`). **Upload film** is disabled.
@@ -209,7 +209,7 @@ Hudl clips are read in the coach's browser and never uploaded. Only the breakdow
 
 ## Scenario 10 — Import a Hudl export on `/chart` (#98)
 
-The coach opens **Chart plays** and drops the export zip or its folder (or uses **Choose zip** / **Choose folder**). Nothing video is uploaded. The browser reads the zip, groups the clips into plays, reads the breakdown, and saves only the game, each play's breakdown fields and each clip file's fingerprint.
+The coach opens **Chart from film** and drops the export zip or its folder (or uses **Choose zip** / **Choose folder**). Nothing video is uploaded. The browser reads the zip, groups the clips into plays, reads the breakdown, and saves only the game, each play's breakdown fields and each clip file's fingerprint.
 
 **Reading the zip** (`src/film/zipReader.ts`) uses no library: the central directory is parsed from the end of the file and each entry is a slice of the picked `File`, so a stored clip costs nothing to open. Deflated entries (the xlsx parts, or a zip made with compression) are inflated with `DecompressionStream('deflate-raw')`. Zip64 is handled, so exports over 4 GB work. A dropped or picked folder skips the zip step. `src/film/exportFiles.ts` hides the difference and reads `breakdown.xlsx` (the first sheet the workbook lists, and the shared strings) with the same reader.
 
@@ -231,4 +231,26 @@ The coach opens **Chart plays** and drops the export zip or its folder (or uses 
 2. Opening the same zip again says it is already saved, shows every play as Saved, and writes nothing.
 3. The devtools network tab shows no request carrying video bytes; the largest is a batch of 100 plays' metadata. Without a backend, reading the export makes no requests at all.
 
-**Next:** chart each play beside its clip (#99).
+**Next:** chart each play beside its clip (#99, Scenario 11).
+
+## Scenario 11 — Chart a play from its clip on `/chart/:gameId` (#99)
+
+`src/chart/ChartPage.tsx`. Three columns on a laptop: the clip list (filter by side, down and formation from the breakdown; a check on plays already charted), the clip in the middle, and the editor canvas on the right. Under 1024 px they stack in that order with no sideways scroll. Nothing is uploaded: the clip plays from an object URL of the coach's own file.
+
+**Getting the files.** From the import screen, **Chart these plays** (or a saved game's name) opens the game. The export opened in that tab is kept in memory (`src/chart/exportSession.ts`), so the clips play at once. After a reload, or on another computer, the middle column asks for the zip or folder again; files are matched to the saved `film_clip_files` rows by file name (without its folder) and size.
+
+**The clip** (`src/chart/ClipPlayer.tsx`): Wide / End Zone switch when both are there (the playhead stays put across angles), `,` and `.` step one frame (1/30 s), `K` plays and pauses, the rates from `src/playback/rates.ts`, and **Set snap**, which saves the playhead as `film_clips.snap_ms` (migration `20261213120000_film_clip_snap.sql`; inside the clip's range, coaches only; `supabase/tests/film_clip_snap.test.sql`). The video box is a relative container with the video `absolute inset-0 object-contain`, so the calibration overlay (#100) can sit on it.
+
+**The editor** (`src/chart/ChartEditor.tsx`) is the existing `EditorCanvas` and `editorReducer`, in the broadcast view (offense moving right, like the Wide angle). It starts (`src/chart/chartStart.ts`) from the breakdown's OFF FORM when it matches the team's formation templates, then the built-in presets, then the formation library ("Trips Rt" finds "Gun Trips Right"), else a blank 11-on-11. A defense clip charts our defense against that formation as the look. **Move** drags players and route points; **Route** taps a player, then the field for each point. A clip that already has a play opens that play.
+
+**Saving** goes through `savePlay` (the normal `save_play_version` path), optionally files a new play in a folder, and sets `film_clips.play_id`. **Publish** and **Open play sheet** follow; homework goes out by folder, so **Assign as homework** opens that folder in the playbook.
+
+**Expected**, signed in as a coach, on an imported game:
+
+1. Open the game from **Chart from film**. Play 1 is selected, the Wide angle plays, and the editor says which formation it lined up from.
+2. Step to the snap with `.`, press **Set snap**. Reload: the clip list asks for the export; drop it, and the playhead opens on the snap, with its mark on the scrubber.
+3. Pick **Route**, tap a receiver, tap three points. **Save play** with a folder picked. The clip shows as charted, and `film_clips.play_id` is the new play.
+4. **Open play sheet**, fill in the 3 A's and 3 R's, publish, then **Assign as homework** and assign the folder to the receiver's group. The player sees the play under Homework. The network tab shows no request carrying video bytes.
+5. At 1280 × 800 the three columns fit; at 768 wide they stack with no horizontal scroll.
+
+**No backend:** open an export on `/chart` and press **Chart these plays**. The same page runs on `/chart/example` from the export in memory; **Save play** only checks that the play compiles.
