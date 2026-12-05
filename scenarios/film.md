@@ -254,3 +254,15 @@ The coach opens **Chart from film** and drops the export zip or its folder (or u
 5. At 1280 × 800 the three columns fit; at 768 wide they stack with no horizontal scroll.
 
 **No backend:** open an export on `/chart` and press **Chart these plays**. The same page runs on `/chart/example` from the export in memory; **Save play** only checks that the play compiles.
+
+## Scenario 12 — Track a play from its clip (#100–#103)
+
+**Where:** `src/chart/TrackPanel.tsx` (the steps), `src/chart/trackPlay.ts` (pure glue), `src/vision/FieldMarkersOverlay.tsx` (ball, seeds and tracks drawn on the clip), `src/data/clipTracks.ts` (`clip_tracks`); tests in `tests/chart-tracking.test.ts`.
+
+**Needs:** the detector model at `/models/yolox_s.onnx` (`npm run fetch-model`, see `docs/vision-models.md`). Without it every step works except **Track play**, which says the model is not on this server.
+
+1. On `/chart/:gameId`, open a clip and **Set snap**. **Track this play** goes to the snap frame and asks for two yard lines where they cross both hashes. The field grid is drawn over the clip; **Use this calibration** keeps it for this angle and saves the homography to `clip_tracks`.
+2. Tap the ball. The 22 appear from the clip's formation (OFF FORM matched as on Scenario 11, the defense from the chart's look); **Offense goes right/left** turns them round. Drag any dot onto its player.
+3. **Track play** finds players in each frame from the snap, follows them and loads the play into the editor with weak waypoints ringed. **Next weak point** selects the next one and moves the clip to that moment; moving a flagged point clears its flag. The dots on the clip follow each player as the clip plays.
+4. **Save play** saves it like a hand-drawn chart. The tracks and the snap spot are saved to `clip_tracks` (at most 64 KB); opening the clip again shows **Tracked before** with **Load the tracked play**.
+5. Switching to another angle hides the overlay and says which angle was calibrated. The network tab shows no request carrying video bytes.

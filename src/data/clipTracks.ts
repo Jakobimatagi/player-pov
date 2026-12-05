@@ -1,0 +1,112 @@
+/**
+ * `clip_tracks`: one row per clip with its calibration (image → field homography) and the
+ * tracks of the 22 in the compact format from `vision/trackStore.ts`. Only the result is saved;
+ * the video stays on the coach's computer (#97).
+ *
+ * The jsonb also carries how the clip was charted (`chart`: the angle that was calibrated and
+ * the snap spot), so opening the clip again redraws the grid and rebuilds the play.
+ */
+import type { Mat3 } from '../vision/calibrate'
+import type { SnapSpot } from '../vision/seed'
+import type { StoredTracks } from '../vision/trackStore'
+import type { Json } from './database.types'
+import { supabase } from './supabase'
+
+export interface ChartMeta {
+  /** The camera angle the homography belongs to (Wide, End Zone, …). */
+  angle: string
+  /** Null until the coach has tapped the ball at the snap. */
+  snap: SnapSpot | null
+}
+
+export interface ClipTracksRow {
+  clipId: string
+  homography: Mat3
+  /** Null when the clip is calibrated but not tracked yet. */
+  tracks: StoredTracks | null
+  chart: ChartMeta | null
+  updatedAt: string
+}
+
+interface StoredJson {
+  chart?: ChartMeta
+  tracks?: StoredTracks
+}
+
+function client() {
+  if (supabase == null) throw new Error('supabase is not configured')
+  return supabase
+}
+
+function asMat3(values: readonly number[]): Mat3 | null {
+  return values.length === 9 && values.every(Number.isFinite) ? (values.slice() as Mat3) : null
+}
+
+/** Pure: the row as stored → what the chart page uses. Null for a row it can't read. */
+export function readClipTracks(row: {
+  clip_id: string
+  homography: number[]
+  tracks: Json
+  updated_at: string
+}): ClipTracksRow | null {
+  const H = asMat3(row.homography)
+  if (
+    H == null ||
+    row.tracks == null ||
+    typeof row.tracks !== 'object' ||
+    Array.isArray(row.tracks)
+  )
+    return null
+  const stored = row.tracks as unknown as StoredJson
+  const tracks =
+    stored.tracks?.v === 1 && Array.isArray(stored.tracks.players) ? stored.tracks : null
+  return {
+    clipId: row.clip_id,
+    homography: H,
+    tracks: tracks && tracks.players.length > 0 ? tracks : null,
+    chart: stored.chart ?? null,
+    updatedAt: row.updated_at,
+  }
+}
+
+/** Pure: what goes in `clip_tracks.tracks`. */
+export function clipTracksJson(chart: ChartMeta, tracks: StoredTracks | null): Json {
+  const out: StoredJson = { chart, ...(tracks ? { tracks } : {}) }
+  return out as unknown as Json
+}
+
+export async function loadClipTracks(clipId: string): Promise<ClipTracksRow | null> {
+  const { data, error } = await client()
+    .from('clip_tracks')
+    .select('clip_id, homography, tracks, updated_at')
+    .eq('clip_id', clipId)
+    .maybeSingle()
+  if (error) throw new Error(error.message)
+  return data ? readClipTracks(data) : null
+}
+
+/** Saves (or replaces) a clip's calibration and tracks. Coaches only, enforced by RLS. */
+export async function saveClipTracks(input: {
+  clipId: string
+  teamId: string
+  homography: Mat3
+  chart: ChartMeta
+  tracks: StoredTracks | null
+}): Promise<void> {
+  const db = client()
+  const row = {
+    homography: input.homography.map((v) => Math.fround(v)),
+    tracks: clipTracksJson(input.chart, input.tracks),
+  }
+  const { data: updated, error: updateError } = await db
+    .from('clip_tracks')
+    .update(row)
+    .eq('clip_id', input.clipId)
+    .select('clip_id')
+  if (updateError) throw new Error(updateError.message)
+  if ((updated ?? []).length > 0) return
+  const { error } = await db
+    .from('clip_tracks')
+    .insert({ clip_id: input.clipId, team_id: input.teamId, ...row })
+  if (error) throw new Error(error.message)
+}

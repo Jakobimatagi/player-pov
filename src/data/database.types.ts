@@ -598,6 +598,27 @@ export type Database = {
         Update: Record<string, never>
         Relationships: []
       }
+      clip_tracks: {
+        Row: {
+          clip_id: string
+          team_id: string
+          homography: number[]
+          tracks: Json
+          created_by: string | null
+          updated_at: string
+        }
+        Insert: {
+          clip_id: string
+          team_id: string
+          homography: number[]
+          tracks: Json
+        }
+        Update: {
+          homography?: number[]
+          tracks?: Json
+        }
+        Relationships: []
+      }
       formation_templates: {
         Row: {
           id: string

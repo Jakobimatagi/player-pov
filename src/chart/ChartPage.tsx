@@ -1,4 +1,12 @@
-import { useEffect, useMemo, useState, useSyncExternalStore, type DragEvent } from 'react'
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type DragEvent,
+  type ReactNode,
+} from 'react'
 import { Navigate, useParams } from 'react-router'
 import { CheckCircle2, FileArchive, FolderOpen } from 'lucide-react'
 import { cn } from '@/lib/utils'
@@ -23,7 +31,10 @@ import {
   type ChartClip,
   type ClipFilter,
 } from './chartClips'
-import { ClipPlayer } from './ClipPlayer'
+import { ClipPlayer, type ClipControls, type ClipMedia } from './ClipPlayer'
+import type { FormationTemplate } from '../diagram/templates'
+import type { TrackedPlay } from '../vision/toSource'
+import { useClipTracking } from './TrackPanel'
 import { EXAMPLE_GAME, openedExport, rememberExport } from './exportSession'
 
 const SELECT =
@@ -285,114 +296,191 @@ export function ChartPage() {
             </ul>
           </aside>
 
-          <section aria-label="Clip" className="grid min-w-0 gap-3">
-            {clip == null ? (
-              <p className="text-sm text-muted-foreground">No plays match these filters.</p>
-            ) : files == null ? (
-              <div
-                onDragOver={(e) => {
-                  e.preventDefault()
-                  setDragging(true)
-                }}
-                onDragLeave={() => setDragging(false)}
-                onDrop={onDrop}
-                className={cn(
-                  'grid aspect-video place-content-center gap-3 rounded-xl border border-dashed bg-card p-4 text-center',
-                  dragging && 'border-primary bg-primary/5',
-                )}
-              >
-                <p className="text-sm font-medium">
-                  Open this game’s Hudl export to play its clips
-                </p>
-                <p className="text-xs text-muted-foreground">
-                  Drop the zip or its folder. The clips are read on this computer and never
-                  uploaded.
-                </p>
-                <div className="flex flex-wrap justify-center gap-2">
-                  <label className="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-lg bg-primary px-3 text-sm font-medium text-primary-foreground hover:bg-primary/90">
-                    <FileArchive className="size-4" /> Choose zip
-                    <input
-                      type="file"
-                      accept=".zip,application/zip"
-                      className="sr-only"
-                      disabled={opening}
-                      onChange={(e) => {
-                        const zip = e.target.files?.[0]
-                        e.target.value = ''
-                        if (zip)
-                          void open(async () => ({
-                            files: await filesFromZip(zip),
-                            name: zip.name,
-                          }))
-                      }}
-                    />
-                  </label>
-                  <label className="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-lg border border-control bg-background px-3 text-sm font-medium hover:bg-muted">
-                    <FolderOpen className="size-4" /> Choose folder
-                    <input
-                      type="file"
-                      className="sr-only"
-                      disabled={opening}
-                      {...{ webkitdirectory: '' }}
-                      onChange={(e) => {
-                        const list = [...(e.target.files ?? [])]
-                        e.target.value = ''
-                        const folder = list[0]?.webkitRelativePath.split('/')[0] ?? ''
-                        if (list.length)
-                          void open(async () => ({ files: filesFromFolder(list), name: folder }))
-                      }}
-                    />
-                  </label>
+          {clip == null ? (
+            <>
+              <section aria-label="Clip" className="min-w-0">
+                <p className="text-sm text-muted-foreground">No plays match these filters.</p>
+              </section>
+              <section aria-label="Chart" className="min-w-0" />
+            </>
+          ) : (
+            <ClipWorkspace
+              key={`${clip.id}:${templates.loaded ? 1 : 0}`}
+              clip={clip}
+              files={files == null ? null : clipFiles}
+              dropzone={
+                <div
+                  onDragOver={(e) => {
+                    e.preventDefault()
+                    setDragging(true)
+                  }}
+                  onDragLeave={() => setDragging(false)}
+                  onDrop={onDrop}
+                  className={cn(
+                    'grid aspect-video place-content-center gap-3 rounded-xl border border-dashed bg-card p-4 text-center',
+                    dragging && 'border-primary bg-primary/5',
+                  )}
+                >
+                  <p className="text-sm font-medium">
+                    Open this game’s Hudl export to play its clips
+                  </p>
+                  <p className="text-xs text-muted-foreground">
+                    Drop the zip or its folder. The clips are read on this computer and never
+                    uploaded.
+                  </p>
+                  <div className="flex flex-wrap justify-center gap-2">
+                    <label className="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-lg bg-primary px-3 text-sm font-medium text-primary-foreground hover:bg-primary/90">
+                      <FileArchive className="size-4" /> Choose zip
+                      <input
+                        type="file"
+                        accept=".zip,application/zip"
+                        className="sr-only"
+                        disabled={opening}
+                        onChange={(e) => {
+                          const zip = e.target.files?.[0]
+                          e.target.value = ''
+                          if (zip)
+                            void open(async () => ({
+                              files: await filesFromZip(zip),
+                              name: zip.name,
+                            }))
+                        }}
+                      />
+                    </label>
+                    <label className="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-lg border border-control bg-background px-3 text-sm font-medium hover:bg-muted">
+                      <FolderOpen className="size-4" /> Choose folder
+                      <input
+                        type="file"
+                        className="sr-only"
+                        disabled={opening}
+                        {...{ webkitdirectory: '' }}
+                        onChange={(e) => {
+                          const list = [...(e.target.files ?? [])]
+                          e.target.value = ''
+                          const folder = list[0]?.webkitRelativePath.split('/')[0] ?? ''
+                          if (list.length)
+                            void open(async () => ({ files: filesFromFolder(list), name: folder }))
+                        }}
+                      />
+                    </label>
+                  </div>
+                  {opening ? <p className="text-xs text-muted-foreground">Reading…</p> : null}
+                  {openError ? (
+                    <p role="alert" className="text-sm text-destructive">
+                      {openError}
+                    </p>
+                  ) : null}
                 </div>
-                {opening ? <p className="text-xs text-muted-foreground">Reading…</p> : null}
-                {openError ? (
-                  <p role="alert" className="text-sm text-destructive">
-                    {openError}
-                  </p>
-                ) : null}
-              </div>
-            ) : (
-              <>
-                <h2 className="text-base font-semibold">
-                  Play {clip.playNumber ?? '?'}
-                  <span className="ml-2 text-sm font-normal text-muted-foreground">
-                    {[clip.side ? SIDE_LABEL[clip.side] : null, situation(clip), clip.formation]
-                      .filter(Boolean)
-                      .join(' · ')}
-                  </span>
-                </h2>
-                <ClipPlayer
-                  key={clip.id}
-                  clip={clip}
-                  files={clipFiles}
-                  snapBusy={snapBusy}
-                  onSnap={(ms) => void saveSnap(clip, ms)}
-                />
-                {snapError ? (
-                  <p role="alert" className="text-sm text-destructive">
-                    {snapError}
-                  </p>
-                ) : null}
-              </>
-            )}
-          </section>
-
-          <section aria-label="Chart" className="min-w-0">
-            {clip ? (
-              <ChartEditor
-                // A clip's chart starts from the team's formations, so wait for them once.
-                key={`${clip.id}:${templates.loaded ? 1 : 0}`}
-                clip={clip}
-                teamId={teamId}
-                demo={demo}
-                templates={templates.templates}
-                folders={folders}
-                onCharted={(playId) => updateClip(clip.id, { playId })}
-              />
-            ) : null}
-          </section>
+              }
+              snapBusy={snapBusy}
+              snapError={snapError}
+              onSnap={(ms) => void saveSnap(clip, ms)}
+              teamId={teamId}
+              demo={demo}
+              templates={templates.templates}
+              folders={folders}
+              onCharted={(playId) => updateClip(clip.id, { playId })}
+            />
+          )}
         </div>
       )}
     </CoachLayout>
+  )
+}
+
+/**
+ * One clip's player, its "Track this play" panel and its editor: two columns of the page's grid
+ * that share the clip's tracking state. Keyed by clip, so switching clips starts fresh.
+ */
+function ClipWorkspace({
+  clip,
+  files,
+  dropzone,
+  snapBusy,
+  snapError,
+  onSnap,
+  teamId,
+  demo,
+  templates,
+  folders,
+  onCharted,
+}: {
+  clip: ChartClip
+  /** The local file per angle, or null until the export is opened. */
+  files: ReadonlyMap<string, ExportFile> | null
+  dropzone: ReactNode
+  snapBusy: boolean
+  snapError: string | null
+  onSnap: (snapMs: number | null) => void
+  teamId: string | null
+  demo: boolean
+  templates: readonly FormationTemplate[]
+  folders: readonly Folder[]
+  onCharted: (playId: string) => void
+}) {
+  const controls = useRef<ClipControls | null>(null)
+  const [media, setMedia] = useState<ClipMedia | null>(null)
+  const [time, setTime] = useState(0)
+  const [tracked, setTracked] = useState<TrackedPlay | null>(null)
+  const tracking = useClipTracking({
+    clip,
+    media,
+    time,
+    controls,
+    teamId,
+    demo,
+    templates,
+    onTracked: setTracked,
+  })
+
+  return (
+    <>
+      <section aria-label="Clip" className="grid min-w-0 gap-3">
+        {files == null ? (
+          dropzone
+        ) : (
+          <>
+            <h2 className="text-base font-semibold">
+              Play {clip.playNumber ?? '?'}
+              <span className="ml-2 text-sm font-normal text-muted-foreground">
+                {[clip.side ? SIDE_LABEL[clip.side] : null, situation(clip), clip.formation]
+                  .filter(Boolean)
+                  .join(' · ')}
+              </span>
+            </h2>
+            <ClipPlayer
+              clip={clip}
+              files={files}
+              snapBusy={snapBusy}
+              onSnap={onSnap}
+              overlay={tracking.overlay}
+              controls={controls}
+              onMedia={setMedia}
+              onTime={setTime}
+            />
+            {snapError ? (
+              <p role="alert" className="text-sm text-destructive">
+                {snapError}
+              </p>
+            ) : null}
+            {tracking.panel}
+          </>
+        )}
+      </section>
+
+      <section aria-label="Chart" className="min-w-0">
+        <ChartEditor
+          clip={clip}
+          teamId={teamId}
+          demo={demo}
+          templates={templates}
+          folders={folders}
+          onCharted={onCharted}
+          tracked={tracked}
+          clipTime={time}
+          onSeek={(t) => controls.current?.seek(t)}
+        />
+      </section>
+    </>
   )
 }
