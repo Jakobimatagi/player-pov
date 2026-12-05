@@ -13,6 +13,7 @@ import {
   neighbours,
   nextLesson,
   progress,
+  purchaseReturn,
   unlockCall,
 } from '../src/learn/courseView'
 import { LessonPage } from '../src/learn/LessonPage'
@@ -138,11 +139,21 @@ describe('course view', () => {
     expect(neighbours(LESSONS, 'a').prev).toBeNull()
   })
 
-  it('sends head coaches to billing and tells everyone else who can upgrade', () => {
-    expect(unlockCall('head_coach', true).action?.to).toBe('/team/billing')
-    expect(unlockCall('player', true).action).toBeNull()
-    expect(unlockCall('player', true).text).toContain('Ask your head coach')
-    expect(unlockCall(null, false).action?.label).toBe('Sign in')
+  it('offers the one-time purchase to anyone signed in, whatever their team or plan', () => {
+    expect(unlockCall(true, true).action).toEqual({ kind: 'buy', label: 'Buy the course · $29' })
+    expect(unlockCall(true, true).text).toContain('one-time $29')
+    expect(unlockCall(false, true).action).toMatchObject({
+      kind: 'sign-in',
+      to: '/login?next=%2Flearn',
+    })
+    expect(unlockCall(true, false).action.kind).toBe('soon')
+  })
+
+  it('reads the purchase return from Stripe', () => {
+    expect(purchaseReturn('?purchase=success')).toBe('success')
+    expect(purchaseReturn('?purchase=canceled')).toBe('canceled')
+    expect(purchaseReturn('?purchase=nope')).toBeNull()
+    expect(purchaseReturn('')).toBeNull()
   })
 })
 
@@ -150,16 +161,30 @@ describe('course pages', () => {
   const render = (el: ReturnType<typeof createElement>) =>
     renderToStaticMarkup(createElement(MemoryRouter, null, el))
 
-  it('shows locked lessons and the upgrade card without access', () => {
+  it('says Coming soon while checkout is off', () => {
     const html = render(
       createElement(CoursePage, {
         initial: { lessons: LESSONS, access: false, finished: [] },
-        role: 'head_coach',
+        role: null,
         signedIn: true,
+        checkoutEnabled: false,
+      }),
+    )
+    expect(html).toContain('Coming soon')
+    expect(html).not.toContain('Buy the course')
+  })
+
+  it('shows locked lessons and the Buy button without access', () => {
+    const html = render(
+      createElement(CoursePage, {
+        initial: { lessons: LESSONS, access: false, finished: [] },
+        role: 'player',
+        signedIn: true,
+        checkoutEnabled: true,
       }),
     )
     expect(html).toContain('data-testid="unlock-card"')
-    expect(html).toContain('href="/team/billing"')
+    expect(html).toContain('Buy the course · $29')
     expect(html).toContain('data-state="locked"')
     expect(html).toContain('Coming soon')
     expect(html).toContain('Start: a')

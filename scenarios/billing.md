@@ -45,6 +45,8 @@ The products are already there, in both the sandbox and live, and the code finds
 | `Scheme HQ Program`            | `program_yearly`   | `plan: program`    |
 | `Scheme HQ Extra film (50 GB)` | `film_50gb_yearly` | `addon: film_50gb` |
 
+**Still to create (sandbox and live):** the Football IQ course, a one-time price, not a subscription. Product `Football IQ course`, one-time price **$29.00 USD**, lookup key `course_football_iq`. No price metadata is needed: the checkout carries `product: football_iq` and the buyer's user id itself. See `scenarios/course.md`.
+
 **Live product names.** Checkout, the customer portal, receipts and invoices show the product name, so live uses the same three names as the sandbox, each with a one-line description. The live account (`acct_1OvgzyDHhqGj7jZS`) also has three archived duplicate products from setup; leave them archived. If a product is ever renamed, change only its name and description: lookup keys and metadata are what the code and webhook read.
 
 1. Stripe Dashboard (sandbox) → **Developers → API keys**: copy the secret key (`sk_test_…`).
@@ -68,7 +70,7 @@ The products are already there, in both the sandbox and live, and the code finds
    supabase functions serve --env-file supabase/functions/.env
    ```
 
-5. Hosted: **Developers → Webhooks → Add endpoint** with URL `https://bfaopibbbldsxvjprfdx.supabase.co/functions/v1/stripe-webhook` and the five `customer.subscription.*` events above. Put its signing secret in `STRIPE_WEBHOOK_SECRET`, set `APP_URL` to the production URL, then:
+5. Hosted: **Developers → Webhooks → Add endpoint** with URL `https://bfaopibbbldsxvjprfdx.supabase.co/functions/v1/stripe-webhook` and the five `customer.subscription.*` events above, plus `checkout.session.completed`, `checkout.session.async_payment_succeeded` and `charge.refunded` for course purchases. Put its signing secret in `STRIPE_WEBHOOK_SECRET`, set `APP_URL` to the production URL, then:
 
    ```bash
    supabase secrets set --project-ref bfaopibbbldsxvjprfdx --env-file supabase/functions/.env

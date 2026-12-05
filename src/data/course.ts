@@ -39,7 +39,7 @@ export async function listLessons(): Promise<CourseLesson[]> {
   }))
 }
 
-/** True when the caller's team plan includes the course. False when signed out. */
+/** True when the caller has bought the course. False when signed out. */
 export async function getCourseAccess(): Promise<boolean> {
   const { data, error } = await client().rpc('course_access')
   if (error) throw new Error(error.message)

@@ -1,5 +1,4 @@
 import type { CourseLesson } from '../data/course'
-import type { TeamRole } from '../data/database.types'
 
 export const COURSE_TITLE = 'Football IQ'
 export const COURSE_TAGLINE =
@@ -76,25 +75,36 @@ export function neighbours(
   return { prev: flat[i - 1] ?? null, next: flat[i + 1] ?? null }
 }
 
-/** What the locked message says and where its button goes. */
+/** The one-time price, as Stripe charges it (lookup key course_football_iq). */
+export const COURSE_PRICE = '$29'
+
+export type UnlockAction =
+  | { kind: 'sign-in'; to: string; label: string }
+  | { kind: 'buy'; label: string }
+  | { kind: 'soon'; label: string }
+
+/** What the locked message says and what its button does. */
 export function unlockCall(
-  role: TeamRole | null,
   signedIn: boolean,
-): { text: string; action: { to: string; label: string } | null } {
+  checkoutEnabled: boolean,
+): { text: string; action: UnlockAction } {
+  const text = `Module 1 is free. Every other lesson unlocks with a one-time ${COURSE_PRICE} purchase. It is yours for good, on any team or none.`
+  if (!checkoutEnabled) {
+    return { text, action: { kind: 'soon', label: 'Coming soon' } }
+  }
   if (!signedIn) {
     return {
-      text: 'Module 1 is free to read. The full course comes with the Team and Program plans, for every coach and player on the team.',
-      action: { to: '/login?next=%2Flearn', label: 'Sign in' },
+      text,
+      action: { kind: 'sign-in', to: '/login?next=%2Flearn', label: 'Sign in to buy' },
     }
   }
-  if (role === 'head_coach') {
-    return {
-      text: 'The full course comes with the Team and Program plans, for every coach and player on your team.',
-      action: { to: '/team/billing', label: 'See plans' },
-    }
-  }
-  return {
-    text: 'The full course comes with the Team and Program plans. Ask your head coach to upgrade, and every coach and player on the team gets it.',
-    action: null,
-  }
+  return { text, action: { kind: 'buy', label: `Buy the course · ${COURSE_PRICE}` } }
+}
+
+export type PurchaseReturn = 'success' | 'canceled' | null
+
+/** Stripe sends the buyer back to /learn?purchase=success or ?purchase=canceled. */
+export function purchaseReturn(search: string): PurchaseReturn {
+  const value = new URLSearchParams(search).get('purchase')
+  return value === 'success' || value === 'canceled' ? value : null
 }

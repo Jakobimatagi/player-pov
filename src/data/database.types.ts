@@ -965,6 +965,22 @@ export type Database = {
         Update: Record<string, never>
         Relationships: []
       }
+      /** One row per course buyer. Each user reads their own; the Stripe webhook writes. */
+      course_purchases: {
+        Row: {
+          user_id: string
+          stripe_checkout_session: string
+          stripe_payment_intent: string | null
+          stripe_customer: string | null
+          amount_total: number | null
+          currency: string | null
+          purchased_at: string
+          refunded_at: string | null
+        }
+        Insert: Record<string, never>
+        Update: Record<string, never>
+        Relationships: []
+      }
       /** The course outline. Anyone can read it; migrations write it. */
       course_lessons: {
         Row: {
@@ -982,7 +998,7 @@ export type Database = {
         Update: Record<string, never>
         Relationships: []
       }
-      /** Lesson text. Readable when the lesson is free or the caller's team plan has the course. */
+      /** Lesson text. Readable when the lesson is free or the caller has bought the course. */
       course_lesson_bodies: {
         Row: { slug: string; body: string }
         Insert: Record<string, never>

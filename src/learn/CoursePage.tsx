@@ -1,11 +1,13 @@
-import { useEffect, useSyncExternalStore } from 'react'
-import { Link } from 'react-router'
+import { useEffect, useState, useSyncExternalStore } from 'react'
+import { Link, useLocation } from 'react-router'
 import { ArrowRight, CheckCircle2, ChevronRight, Circle, Clock, Lock } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
 import { getAuthSnap, startAuth, subscribeAuth } from '../auth/session'
+import { getCourseAccess } from '../data/course'
 import type { TeamRole } from '../data/database.types'
+import { supabase } from '../data/supabase'
 import { CourseFrame, UnlockCard } from './CourseFrame'
 import {
   COURSE_TAGLINE,
@@ -14,6 +16,7 @@ import {
   lessonState,
   nextLesson,
   progress,
+  purchaseReturn,
   type LessonState,
 } from './courseView'
 import { useCourse, type CourseData } from './useCourse'
@@ -25,20 +28,28 @@ const STATE_ICON: Record<LessonState, typeof Circle> = {
   soon: Clock,
 }
 
+/** After Stripe Checkout: wait for the webhook to record the purchase, then say so. */
+type Arrival = 'none' | 'waiting' | 'arrived' | 'slow' | 'canceled'
+const POLL_MS = 2000
+const POLL_TRIES = 15
+
 /**
- * /learn: the Football IQ course. Module 1 is free to everyone; the rest needs a team on
- * the Team or Program plan. Locked lessons stay in the list so readers see what they get.
+ * /learn: the Football IQ course. Module 1 is free to everyone; the rest is a one-time
+ * purchase per person. Locked lessons stay in the list so readers see what they get.
  */
 export function CoursePage({
   initial,
   role: roleProp,
   signedIn: signedInProp,
+  checkoutEnabled,
 }: {
   /** Renders without fetching (tests). */
   initial?: CourseData
   role?: TeamRole | null
   signedIn?: boolean
+  checkoutEnabled?: boolean
 }) {
+  const { search } = useLocation()
   const snap = useSyncExternalStore(subscribeAuth, getAuthSnap, getAuthSnap)
   useEffect(() => {
     startAuth()
@@ -46,27 +57,79 @@ export function CoursePage({
   const role = roleProp !== undefined ? roleProp : snap.role
   const signedIn = signedInProp ?? snap.session != null
   const account = snap.session?.user.email ?? 'Account'
-  const { load } = useCourse(snap.session?.user.id ?? null, initial)
+  const { load, reload } = useCourse(snap.session?.user.id ?? null, initial)
+  const [arrival, setArrival] = useState<Arrival>(() => {
+    const back = purchaseReturn(search)
+    return back === 'success' ? 'waiting' : back === 'canceled' ? 'canceled' : 'none'
+  })
+
+  // The webhook usually lands within a few seconds of Stripe sending the buyer back.
+  useEffect(() => {
+    if (arrival !== 'waiting' || supabase == null) return
+    let tries = 0
+    let live = true
+    let timer = 0
+    const tick = () => {
+      tries++
+      void getCourseAccess()
+        .catch(() => false)
+        .then((access) => {
+          if (!live) return
+          if (access) {
+            setArrival('arrived')
+            reload()
+          } else if (tries >= POLL_TRIES) setArrival('slow')
+          else timer = window.setTimeout(tick, POLL_MS)
+        })
+    }
+    timer = window.setTimeout(tick, 0)
+    return () => {
+      live = false
+      window.clearTimeout(timer)
+    }
+  }, [arrival, reload])
 
   return (
     <CourseFrame role={role} account={account} title={COURSE_TITLE} eyebrow="Course">
+      {arrival !== 'none' && <ArrivalNote arrival={arrival} />}
       {load.status === 'loading' && <p className="text-sm text-muted-foreground">Loading…</p>}
       {load.status === 'error' && <p>Couldn&apos;t load the course. {load.text}</p>}
       {load.status === 'ready' && (
-        <CourseOutline data={load.data} role={role} signedIn={signedIn} />
+        <CourseOutline data={load.data} signedIn={signedIn} checkoutEnabled={checkoutEnabled} />
       )}
     </CourseFrame>
   )
 }
 
+const ARRIVAL_TEXT: Record<Exclude<Arrival, 'none'>, string> = {
+  waiting: 'Thanks for buying Football IQ. Unlocking your lessons…',
+  arrived: 'Football IQ is yours. Every lesson is unlocked.',
+  slow: 'Your payment went through, and your lessons will unlock in a minute. Refresh the page if they are still locked.',
+  canceled: 'Checkout was canceled. You have not been charged.',
+}
+
+function ArrivalNote({ arrival }: { arrival: Exclude<Arrival, 'none'> }) {
+  return (
+    <p
+      role="status"
+      className={cn(
+        'mb-5 rounded-xl border p-4 text-sm',
+        arrival === 'arrived' ? 'border-success/40 bg-success/10' : 'bg-card',
+      )}
+    >
+      {ARRIVAL_TEXT[arrival]}
+    </p>
+  )
+}
+
 function CourseOutline({
   data,
-  role,
   signedIn,
+  checkoutEnabled,
 }: {
   data: CourseData
-  role: TeamRole | null
   signedIn: boolean
+  checkoutEnabled?: boolean
 }) {
   const finished = new Set(data.finished)
   const modules = groupModules(data.lessons)
@@ -115,7 +178,7 @@ function CourseOutline({
         )}
       </section>
 
-      {!data.access && <UnlockCard role={role} signedIn={signedIn} />}
+      {!data.access && <UnlockCard signedIn={signedIn} checkoutEnabled={checkoutEnabled} />}
 
       {modules.map((mod) => {
         const allFree = mod.lessons.every((l) => l.free)

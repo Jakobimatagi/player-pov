@@ -63,6 +63,11 @@ export function startCheckout(teamId: string, plan: PaidPlan): Promise<string> {
   return callBilling({ action: 'checkout', teamId, plan })
 }
 
+/** A Stripe Checkout URL to buy the Football IQ course for the signed-in user. */
+export function startCourseCheckout(): Promise<string> {
+  return callBilling({ action: 'course_checkout' })
+}
+
 /** A Stripe customer portal URL (card, cancel, receipts). Head coach only. */
 export function openBillingPortal(teamId: string): Promise<string> {
   return callBilling({ action: 'portal', teamId })

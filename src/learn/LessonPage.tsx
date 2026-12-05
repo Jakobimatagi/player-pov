@@ -21,6 +21,7 @@ export function LessonPage({
   slug: slugProp,
   role: roleProp,
   signedIn: signedInProp,
+  checkoutEnabled,
 }: {
   /** Renders without fetching (tests). */
   initial?: CourseData
@@ -28,6 +29,7 @@ export function LessonPage({
   slug?: string
   role?: TeamRole | null
   signedIn?: boolean
+  checkoutEnabled?: boolean
 }) {
   const params = useParams()
   const slug = slugProp ?? params.slug ?? ''
@@ -120,8 +122,8 @@ export function LessonPage({
         <div className="mt-6 space-y-4">
           <p className="text-lg leading-7">{lesson.summary}</p>
           <UnlockCard
-            role={role}
             signedIn={signedIn}
+            checkoutEnabled={checkoutEnabled}
             title="This lesson is part of the full course"
           />
         </div>
@@ -134,8 +136,8 @@ export function LessonPage({
           {body.status === 'error' && <p className="mt-6">Couldn&apos;t load this lesson.</p>}
           {body.status === 'ready' && body.text == null && (
             <UnlockCard
-              role={role}
               signedIn={signedIn}
+              checkoutEnabled={checkoutEnabled}
               title="This lesson is part of the full course"
             />
           )}

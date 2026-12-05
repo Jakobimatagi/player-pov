@@ -6,11 +6,23 @@
 // event id (a retry is a no-op) and skips events older than the last one applied.
 // A database error returns 500 so Stripe retries.
 //
+// Course purchases: checkout.session.completed (and async_payment_succeeded) for a paid
+// Football IQ checkout records the buyer through public.course_apply_purchase. A full
+// refund (charge.refunded) takes access away through public.course_apply_refund. Charges
+// that are not for the course match no purchase and change nothing.
+//
 // Secrets: STRIPE_SECRET_KEY, STRIPE_WEBHOOK_SECRET. SUPABASE_URL and
 // SUPABASE_SERVICE_ROLE_KEY are provided.
 import Stripe from 'npm:stripe@18.5.0'
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.81.1'
 import { SUBSCRIPTION_EVENTS, subscriptionState, type StripeSubscription } from './subscription.ts'
+import {
+  COURSE_EVENTS,
+  coursePurchase,
+  courseRefund,
+  type StripeCharge,
+  type StripeCheckoutSession,
+} from './course.ts'
 
 const stripe = new Stripe(Deno.env.get('STRIPE_SECRET_KEY') ?? '', {
   httpClient: Stripe.createFetchHttpClient(),
@@ -36,14 +48,50 @@ Deno.serve(async (req) => {
     return Response.json({ error: 'Bad signature' }, { status: 400 })
   }
 
-  if (!SUBSCRIPTION_EVENTS.has(event.type)) return Response.json({ result: 'ignored' })
-  const state = subscriptionState(event.data.object as unknown as StripeSubscription)
-  if (state == null) return Response.json({ result: 'no_plan' })
-
   const admin = createClient(
     Deno.env.get('SUPABASE_URL') ?? '',
     Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? '',
   )
+
+  if (COURSE_EVENTS.has(event.type)) {
+    const purchase = coursePurchase(event.data.object as unknown as StripeCheckoutSession)
+    if (purchase == null) return Response.json({ result: 'not_course' })
+    const { data, error } = await admin.rpc('course_apply_purchase', {
+      p_event_id: event.id,
+      p_event_type: event.type,
+      p_user: purchase.user,
+      p_session: purchase.session,
+      p_payment_intent: purchase.paymentIntent,
+      p_customer: purchase.customer,
+      p_amount: purchase.amount,
+      p_currency: purchase.currency,
+    })
+    if (error) {
+      console.error('course_apply_purchase failed', event.id, error.message)
+      return Response.json({ error: 'Could not apply event' }, { status: 500 })
+    }
+    return Response.json({ result: data })
+  }
+
+  if (event.type === 'charge.refunded') {
+    const paymentIntent = courseRefund(event.data.object as unknown as StripeCharge)
+    if (paymentIntent == null) return Response.json({ result: 'partial_refund' })
+    const { data, error } = await admin.rpc('course_apply_refund', {
+      p_event_id: event.id,
+      p_event_type: event.type,
+      p_payment_intent: paymentIntent,
+    })
+    if (error) {
+      console.error('course_apply_refund failed', event.id, error.message)
+      return Response.json({ error: 'Could not apply event' }, { status: 500 })
+    }
+    return Response.json({ result: data })
+  }
+
+  if (!SUBSCRIPTION_EVENTS.has(event.type)) return Response.json({ result: 'ignored' })
+  const state = subscriptionState(event.data.object as unknown as StripeSubscription)
+  if (state == null) return Response.json({ result: 'no_plan' })
+
   const { data, error } = await admin.rpc('billing_apply_subscription', {
     p_event_id: event.id,
     p_event_type: event.type,

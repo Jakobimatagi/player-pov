@@ -24,6 +24,9 @@ export type CourseLoad =
  * so signing in or out refreshes access.
  */
 export function useCourse(sessionKey: string | null, initial?: CourseData) {
+  const [generation, setGeneration] = useState(0)
+  /** Fetches again, keeping the current page on screen meanwhile (after a purchase). */
+  const reload = useCallback(() => setGeneration((n) => n + 1), [])
   const [load, setLoad] = useState<CourseLoad>(() =>
     initial != null
       ? { status: 'ready', data: initial }
@@ -50,7 +53,7 @@ export function useCourse(sessionKey: string | null, initial?: CourseData) {
     return () => {
       live = false
     }
-  }, [initial, sessionKey])
+  }, [initial, sessionKey, generation])
 
   /** Marks a lesson finished or not, updating the page before the save returns. */
   const toggleFinished = useCallback(async (slug: string, done: boolean) => {
@@ -70,5 +73,5 @@ export function useCourse(sessionKey: string | null, initial?: CourseData) {
     }
   }, [])
 
-  return { load, toggleFinished }
+  return { load, toggleFinished, reload }
 }

@@ -1,10 +1,9 @@
 begin;
-select plan(14);
+select plan(22);
 set local search_path = public, extensions, auth;
 
--- Team A on an active Team subscription: 11 head coach, 13 player.
--- Team B on Starter: 21 head coach, 23 player.
--- Team C grandfathered on a manual Team plan: 31 coach.
+-- 11 bought the course; 12 bought it and was refunded; 13 never bought it; 14 is on a paid
+-- Team plan without buying (the course is not part of any plan).
 create function pg_temp.make_user(uid uuid, email text)
 returns void
 language plpgsql
@@ -37,29 +36,19 @@ grant execute on function pg_temp.login(text) to authenticated;
 
 do $$
 begin
-  perform pg_temp.make_user('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa11', 'hc-a@example.com');
-  perform pg_temp.make_user('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa13', 'player-a@example.com');
-  perform pg_temp.make_user('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa21', 'hc-b@example.com');
-  perform pg_temp.make_user('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa23', 'player-b@example.com');
-  perform pg_temp.make_user('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa31', 'coach-c@example.com');
+  perform pg_temp.make_user('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa11', 'buyer@example.com');
+  perform pg_temp.make_user('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa12', 'refunded@example.com');
+  perform pg_temp.make_user('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa13', 'nobuy@example.com');
+  perform pg_temp.make_user('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa14', 'teamplan@example.com');
 end $$;
 
 insert into public.billing_accounts (id, stripe_customer_id, plan, status, current_period_end) values
   ('eeeeeeee-eeee-4eee-8eee-eeeeeeeeee01', 'cus_A', 'team', 'active', '2027-11-22 12:00+00');
-insert into public.billing_accounts (id, plan, manual_until) values
-  ('eeeeeeee-eeee-4eee-8eee-eeeeeeeeee03', 'team', now() + interval '30 days');
 insert into public.teams (id, name, season_ends_on, created_by, billing_account_id) values
-  ('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbb01', 'Team A', '2026-12-31', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa11',
-   'eeeeeeee-eeee-4eee-8eee-eeeeeeeeee01'),
-  ('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbb02', 'Team B', '2026-12-31', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa21', null),
-  ('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbb03', 'Team C', '2026-12-31', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa31',
-   'eeeeeeee-eeee-4eee-8eee-eeeeeeeeee03');
+  ('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbb01', 'Team A', '2026-12-31', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa14',
+   'eeeeeeee-eeee-4eee-8eee-eeeeeeeeee01');
 insert into public.memberships (team_id, user_id, role, position) values
-  ('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbb01', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa11', 'head_coach', null),
-  ('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbb01', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa13', 'player', 'QB'),
-  ('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbb02', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa21', 'head_coach', null),
-  ('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbb02', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa23', 'player', 'WR'),
-  ('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbb03', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa31', 'head_coach', null);
+  ('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbb01', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa14', 'head_coach', null);
 
 -- One free and one paid lesson of our own, so the test does not depend on the content.
 insert into public.course_lessons (slug, module_position, module_title, position, title, summary, minutes, free, ready) values
@@ -69,11 +58,25 @@ insert into public.course_lesson_bodies (slug, body) values
   ('test-free', 'free text'),
   ('test-paid', 'paid text');
 
-select results_eq(
-  $$select id, 'course' = any(features) from public.plans order by id$$,
-  $$values ('program'::text, true), ('starter'::text, false), ('team'::text, true)$$,
-  'Team and Program include the course; Starter does not'
-);
+-- The webhook's writes, as the service role.
+set local role service_role;
+select is(
+  public.course_apply_purchase('evt_1', 'checkout.session.completed',
+    'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa11', 'cs_1', 'pi_1', 'cus_1', 2900, 'usd'),
+  'applied', 'a completed checkout records the purchase');
+select is(
+  public.course_apply_purchase('evt_1', 'checkout.session.completed',
+    'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa11', 'cs_1', 'pi_1', 'cus_1', 2900, 'usd'),
+  'duplicate', 'a retried event is a no-op');
+select is(
+  public.course_apply_purchase('evt_2', 'checkout.session.completed',
+    'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa12', 'cs_2', 'pi_2', 'cus_2', 2900, 'usd'),
+  'applied', 'a second buyer');
+select is(public.course_apply_refund('evt_3', 'charge.refunded', 'pi_2'), 'refunded',
+  'a full refund is recorded');
+select is(public.course_apply_refund('evt_4', 'charge.refunded', 'pi_nope'), 'unknown_payment',
+  'a refund for another payment changes nothing');
+reset role;
 
 -- Signed out.
 set local role anon;
@@ -89,50 +92,66 @@ select results_eq(
 select is(public.course_access(), false, 'signed out: no access');
 reset role;
 
--- Starter team.
+-- Never bought it.
 set local role authenticated;
-select pg_temp.login('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa23');
+select pg_temp.login('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa13');
 select results_eq(
   $$select body from public.course_lesson_bodies where slug in ('test-free', 'test-paid')$$,
   $$values ('free text'::text)$$,
-  'a Starter player reads the free lesson only'
+  'without a purchase: the free lesson text only'
 );
-select is(public.course_access(), false, 'a Starter player has no access');
+select is(public.course_access(), false, 'without a purchase: no access');
 select lives_ok(
   $$insert into public.course_progress (slug) values ('test-free')$$,
-  'a Starter player can finish a free lesson'
+  'anyone signed in can finish a free lesson'
 );
 select throws_ok(
   $$insert into public.course_progress (slug) values ('test-paid')$$,
   '42501', null,
-  'a Starter player cannot finish a locked lesson'
+  'a locked lesson cannot be finished without a purchase'
+);
+select throws_ok(
+  $$insert into public.course_purchases (user_id, stripe_checkout_session)
+    values ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa13', 'cs_fake')$$,
+  '42501', null,
+  'nobody can record a purchase from the app'
+);
+select throws_ok(
+  $$select public.course_apply_purchase('evt_x', 'x', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa13', 'cs_x', null, null, 0, 'usd')$$,
+  '42501', null,
+  'the webhook function is service role only'
 );
 
--- Paid team: players get the course too, not just coaches.
-select pg_temp.login('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa13');
+-- A paid team plan does not include the course.
+select pg_temp.login('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa14');
+select is(public.course_access(), false, 'a Team plan does not include the course');
+
+-- Refunded.
+select pg_temp.login('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa12');
+select is(public.course_access(), false, 'a refund takes access away');
+
+-- Bought it.
+select pg_temp.login('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa11');
 select results_eq(
   $$select body from public.course_lesson_bodies where slug in ('test-free', 'test-paid') order by slug$$,
   $$values ('free text'::text), ('paid text'::text)$$,
-  'a player on a Team plan reads every lesson'
+  'a buyer reads every lesson'
 );
-select is(public.course_access(), true, 'a player on a Team plan has access');
+select is(public.course_access(), true, 'a buyer has access');
 select lives_ok(
   $$insert into public.course_progress (slug) values ('test-paid')$$,
-  'a player on a Team plan can finish a paid lesson'
+  'a buyer can finish a paid lesson'
 );
 select results_eq(
   $$select slug from public.course_progress$$,
   $$values ('test-paid'::text)$$,
   'each user sees only their own progress'
 );
-
--- Grandfathered team.
-select pg_temp.login('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa31');
-select is(public.course_access(), true, 'a grandfathered team has access');
-
-reset role;
-set local role authenticated;
-select pg_temp.login('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa11');
+select results_eq(
+  $$select user_id::text, amount_total from public.course_purchases$$,
+  $$values ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa11'::text, 2900)$$,
+  'a buyer sees only their own purchase'
+);
 select throws_ok(
   $$insert into public.course_lesson_bodies (slug, body) values ('test-free', 'x')$$,
   '42501', null,

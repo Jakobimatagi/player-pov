@@ -2,8 +2,12 @@
 //
 //   { action: 'checkout', teamId, plan: 'team' | 'program' } → { url } of a Stripe Checkout page
 //   { action: 'portal', teamId }                             → { url } of the Stripe customer portal
+//   { action: 'course_checkout' }                            → { url } to buy the Football IQ course
 //
-// Only the team's head coach gets a URL; everyone else gets 403. The plan changes only when
+// Plans: only the team's head coach gets a URL; everyone else gets 403.
+// The course is a one-time payment for the signed-in user's own account (any role, any plan,
+// with or without a team). Its price has lookup key course_football_iq. The webhook records
+// the purchase from checkout.session.completed; a buyer who already has it gets 409. The plan changes only when
 // the stripe-webhook function hears from Stripe, never from here. Prices are found by
 // lookup key (team_yearly, program_yearly), so test and live mode run the same code.
 //
@@ -61,8 +65,49 @@ class HttpError extends Error {
   }
 }
 
+async function courseCheckout(req: Request): Promise<{ url: string }> {
+  if (!CHECKOUT_ENABLED) throw new HttpError(503, 'The course is coming soon')
+  const url = Deno.env.get('SUPABASE_URL') ?? ''
+  const user = createClient(url, Deno.env.get('SUPABASE_ANON_KEY') ?? '', {
+    global: { headers: { Authorization: req.headers.get('Authorization') ?? '' } },
+  })
+  const { data: auth } = await user.auth.getUser()
+  if (auth.user == null) throw new HttpError(401, 'Sign in required')
+
+  const admin = createClient(url, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? '')
+  const { data: owned } = await admin
+    .from('course_purchases')
+    .select('refunded_at')
+    .eq('user_id', auth.user.id)
+    .maybeSingle()
+  if (owned != null && owned.refunded_at == null) {
+    throw new HttpError(409, 'You already own the course')
+  }
+
+  const prices = await stripe.prices.list({ lookup_keys: ['course_football_iq'], active: true })
+  const price = prices.data[0]
+  if (price == null) throw new HttpError(500, 'No active price for course_football_iq')
+
+  const metadata = { product: 'football_iq', user_id: auth.user.id }
+  const session = await stripe.checkout.sessions.create({
+    mode: 'payment',
+    line_items: [{ price: price.id, quantity: 1 }],
+    client_reference_id: auth.user.id,
+    customer_email: auth.user.email,
+    customer_creation: 'always',
+    metadata,
+    payment_intent_data: { metadata },
+    allow_promotion_codes: true,
+    success_url: `${APP_URL}/learn?purchase=success`,
+    cancel_url: `${APP_URL}/learn?purchase=canceled`,
+  })
+  if (session.url == null) throw new HttpError(500, 'Checkout did not return a URL')
+  return { url: session.url }
+}
+
 async function handle(req: Request): Promise<{ url: string }> {
   const body = (await req.json().catch(() => ({}))) as Body
+  if (body.action === 'course_checkout') return courseCheckout(req)
   if (body.action !== 'checkout' && body.action !== 'portal') {
     throw new HttpError(400, 'Unknown action')
   }
