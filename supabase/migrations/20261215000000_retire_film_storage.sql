@@ -1,5 +1,5 @@
 -- Retire film storage (issues #97 phase 4, #104).
--- Rollback (not applied by supabase db push): supabase/down/20261214000000_retire_film_storage.sql
+-- Rollback (not applied by supabase db push): supabase/down/20261215000000_retire_film_storage.sql
 --
 -- Scheme HQ no longer stores game video. A coach charts plays from a Hudl export that stays
 -- on their computer (20261213000000_film_local_clips.sql); only rows, tracks and compiled
