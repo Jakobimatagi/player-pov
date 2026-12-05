@@ -16,8 +16,8 @@ The **Billing** tab (`/team/billing`, `src/team/BillingPage.tsx`) shows the plan
 ## How it fits together
 
 1. The head coach asks `billing` for a Checkout URL. The function checks the caller is the team's head coach (403 otherwise), gets or creates the team's billing account, creates the Stripe customer once, finds the price by lookup key (`team_yearly`, `program_yearly`) and returns the Checkout URL. The billing account id goes into the subscription's metadata.
-2. Stripe sends `customer.subscription.created`, `.updated`, `.deleted`, `.paused` and `.resumed`. Each carries the whole subscription. `stripe-webhook` checks the signature, maps the subscription to plan, status, period end and film add-on blocks, and calls `public.billing_apply_subscription`.
-3. That function records the event id (a retry returns `duplicate`), skips an event older than the last one applied (`stale`), writes the account, and sets each linked team's `film_quota_bytes` from its effective plan.
+2. Stripe sends `customer.subscription.created`, `.updated`, `.deleted`, `.paused` and `.resumed`. Each carries the whole subscription. `stripe-webhook` checks the signature, maps the subscription to plan, status and period end, and calls `public.billing_apply_subscription`.
+3. That function records the event id (a retry returns `duplicate`), skips an event older than the last one applied (`stale`) and writes the account. Add-on items on a subscription are ignored; the film add-on was retired with film storage (#104).
 4. `app.plan_of(team)` is the answer everywhere: active or trialing is the paid plan, past_due keeps it for 14 days from the first failed payment, anything else is Starter.
 
 Nothing in the browser can change a plan. Clients have no write grant on `billing_accounts` and cannot call either billing function in the database.
@@ -39,15 +39,14 @@ Do this in the Stripe sandbox first (its Dashboard name is still **Player POV**,
 
 The products are already there, in both the sandbox and live, and the code finds their prices by lookup key:
 
-| Product (name customers see)   | Price lookup key   | Price metadata     |
-| ------------------------------ | ------------------ | ------------------ |
-| `Scheme HQ Team`               | `team_yearly`      | `plan: team`       |
-| `Scheme HQ Program`            | `program_yearly`   | `plan: program`    |
-| `Scheme HQ Extra film (50 GB)` | `film_50gb_yearly` | `addon: film_50gb` |
+| Product (name customers see) | Price lookup key | Price metadata  |
+| ---------------------------- | ---------------- | --------------- |
+| `Scheme HQ Team`             | `team_yearly`    | `plan: team`    |
+| `Scheme HQ Program`          | `program_yearly` | `plan: program` |
 
 **Still to create (sandbox and live):** the Football IQ course, a one-time price, not a subscription. Product `Football IQ course`, one-time price **$29.00 USD**, lookup key `course_football_iq`. No price metadata is needed: the checkout carries `product: football_iq` and the buyer's user id itself. See `scenarios/course.md`.
 
-**Live product names.** Checkout, the customer portal, receipts and invoices show the product name, so live uses the same three names as the sandbox, each with a one-line description. The live account (`acct_1OvgzyDHhqGj7jZS`) also has three archived duplicate products from setup; leave them archived. If a product is ever renamed, change only its name and description: lookup keys and metadata are what the code and webhook read.
+**Live product names.** Checkout, the customer portal, receipts and invoices show the product name, so live uses the same names as the sandbox, each with a one-line description. The live account (`acct_1OvgzyDHhqGj7jZS`) also has three archived duplicate products from setup; leave them archived. If a product is ever renamed, change only its name and description: lookup keys and metadata are what the code and webhook read.
 
 1. Stripe Dashboard (sandbox) → **Developers → API keys**: copy the secret key (`sk_test_…`).
 2. **Settings → Billing → Customer portal**: click **Save** once so a default portal configuration exists. Allow cancel and payment method updates.
@@ -111,7 +110,7 @@ The Stripe keys live in Supabase only, never in Vercel or the browser build.
 
 - Stripe redirects to `/team/billing?checkout=success`.
 - `stripe listen` shows `customer.subscription.created` → 200 `{"result":"applied"}`.
-- `select app.plan_of('00000000-0000-4000-8000-0000000000a1')` is `team`, and the team's `film_quota_bytes` is 10737418240.
+- `select app.plan_of('00000000-0000-4000-8000-0000000000a1')` is `team`.
 - Asking for another Checkout URL now returns 409 `This team already has a plan. Use Manage billing to change it.`
 
 ## Scenario 3 — Portal and cancel
@@ -124,7 +123,7 @@ The Stripe keys live in Supabase only, never in Vercel or the browser build.
 **Expected:**
 
 - Before any checkout, the portal returns 409 `No billing history yet`.
-- After cancel, `customer.subscription.deleted` is applied, `app.plan_of` is `starter` and `film_quota_bytes` is 0. Film already uploaded stays readable.
+- After cancel, `customer.subscription.deleted` is applied, `app.plan_of` is `starter`. Film already saved stays readable.
 
 ## Scenario 4 — Signatures, retries and order
 
@@ -153,10 +152,10 @@ The Stripe keys live in Supabase only, never in Vercel or the browser build.
 
 **Expected:**
 
-- Starter shows `Coaches 1 of 1`, `Players n of 25`, `Plays n of 15`, `Game film Not included`, and two upgrade cards ($499 and $899 a year).
+- Starter shows `Coaches 1 of 1`, `Players n of 25`, `Plays n of 15`, and two upgrade cards ($499 and $899 a year).
 - Upgrade opens Stripe Checkout for that plan. Coming back with the back arrow shows `Checkout canceled. Nothing was charged.`
 - Returning from a payment shows `Payment received. Updating your plan…` until the webhook lands, then `You’re all set. Your new plan is active.` If the webhook takes more than 30 seconds: `Your plan can take a minute to update. Refresh this page soon.`
-- A paid team shows the plan, `Renews <date>`, unlimited counts, film used of 10 GB, and **Manage billing**, which opens the Stripe portal. No upgrade cards.
+- A paid team shows the plan, `Renews <date>`, unlimited counts, and **Manage billing**, which opens the Stripe portal. No upgrade cards.
 - A failed payment shows `Payment failed. Update your card by <date> to keep your plan.` with the date 14 days after the first failure.
 - An assistant coach sees the plan and usage, no buttons, and `Ask your head coach to upgrade.`
 - The player is sent to `/team` and sees no billing anywhere.
@@ -205,7 +204,7 @@ The same column covers a school that pays by invoice: create an account with `pl
 **Expected:**
 
 - The invite form shows `Your plan includes 1 coach. Open Team → Billing to upgrade.` No invite is created and no email goes out.
-- Adding film shows `Game film is not included in your plan. Open Team → Billing to upgrade.` before any upload starts.
+- Saving a game from an export shows `Game film is not included in your plan. Open Team → Billing to upgrade.`
 
 ## Not in this step
 
@@ -213,5 +212,4 @@ The same column covers a school that pays by invoice: create an account with `pl
 - The Program plan's 4 teams versus `create_team`'s cap of 3 teams per user (issue #63 open question 2).
 - An invoice or purchase-order path for schools. Handle by hand in Stripe Invoicing for now.
 - Linking more teams to a Program account. Checkout links only the team it started from.
-- When the 14-day grace runs out with no new event, `plan_of` turns to Starter and new film is refused, but `film_quota_bytes` still shows the old quota on the film page.
 - Stripe Tax, the founding coupon and trials (`marketing/pricing.md` section 4). Checkout already allows promotion codes.

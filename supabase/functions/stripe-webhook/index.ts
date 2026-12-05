@@ -102,7 +102,6 @@ Deno.serve(async (req) => {
     p_plan: state.plan,
     p_status: state.status,
     p_period_end: state.periodEnd,
-    p_film_blocks: state.filmBlocks,
   })
   if (error) {
     console.error('billing_apply_subscription failed', event.id, error.message)

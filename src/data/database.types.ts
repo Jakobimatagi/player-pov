@@ -1,7 +1,10 @@
 export type Json = string | number | boolean | null | { [key: string]: Json | undefined } | Json[]
 
-export type FilmStatus = 'uploading' | 'processing' | 'ready' | 'failed' | 'local'
-/** 'hudl_export': clips stay on the coach's computer; nothing is stored. */
+export type FilmStatus = 'charting' | 'done'
+/**
+ * 'hudl_export': clips stay on the coach's computer; nothing is stored. 'upload': a game whose
+ * video was stored before film storage was retired; its rows stay, its video is gone.
+ */
 export type FilmSource = 'upload' | 'hudl_export'
 export type FilmSide = 'offense' | 'defense' | 'special' | 'kick'
 
@@ -28,7 +31,6 @@ export type Database = {
           season: string | null
           hash_rule: string
           season_ends_on: string
-          film_quota_bytes: number
           created_by: string | null
           created_at: string
         }
@@ -473,10 +475,6 @@ export type Database = {
           opponent: string | null
           game_date: string | null
           source: FilmSource
-          /** Null for a hudl_export film. */
-          size_bytes: number | null
-          storage_key: string | null
-          proxy_key: string | null
           duration_ms: number | null
           status: FilmStatus
           created_by: string | null
@@ -490,7 +488,6 @@ export type Database = {
           opponent?: string | null
           game_date?: string | null
           source?: FilmSource
-          size_bytes?: number | null
           created_by?: string | null
         }
         Update: {
@@ -1109,8 +1106,6 @@ export type Database = {
           coaches: number
           players: number
           plays: number
-          film_used: number
-          film_quota: number
           is_head_coach: boolean
           status: string | null
           renews_at: string | null
