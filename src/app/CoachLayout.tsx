@@ -7,6 +7,7 @@ import {
   ArrowLeft,
   BookOpen,
   FileVideo,
+  GraduationCap,
   House,
   ListOrdered,
   PenLine,
@@ -72,7 +73,10 @@ function coachSections(): NavSection[] {
   ]
   sections.push({
     label: 'Tools',
-    items: [{ to: '/diagram', label: 'Draw a play', icon: PenLine }],
+    items: [
+      { to: '/diagram', label: 'Draw a play', icon: PenLine },
+      { to: '/learn', label: 'Football IQ course', icon: GraduationCap },
+    ],
   })
   return sections
 }
@@ -202,6 +206,7 @@ export function CoachLayout({
   account,
   nav = true,
   wide = false,
+  narrow = false,
   className,
   subnav,
   children,
@@ -217,13 +222,15 @@ export function CoachLayout({
   /** Players get no coach nav. */
   nav?: boolean
   wide?: boolean
+  /** A reading column (course lessons): header and content stop at 768px. */
+  narrow?: boolean
   className?: string
   /** Tabs under the title (Team pages). */
   subnav?: ReactNode
   children: ReactNode
 }) {
   // Wide pages (roster, depth chart, play sheet) still stop at 1400px.
-  const width = wide ? 'max-w-[1400px]' : 'max-w-6xl'
+  const width = wide ? 'max-w-[1400px]' : narrow ? 'max-w-3xl' : 'max-w-6xl'
   // SidebarInset is already the <main> landmark when the nav is on.
   const Content = nav ? 'div' : 'main'
   const header = (

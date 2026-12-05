@@ -13,6 +13,8 @@ import { FilmPage } from '../film/FilmPage'
 import { PlaybookPage } from '../playbook/PlaybookPage'
 import { PlaySheetPage } from '../playsheet/PlaySheetPage'
 import { HomeworkPage } from '../reps/HomeworkPage'
+import { CoursePage } from '../learn/CoursePage'
+import { LessonPage } from '../learn/LessonPage'
 import { RepsPage } from '../reps/RepsPage'
 import { ActivityPage } from '../team/ActivityPage'
 import { BillingPage } from '../team/BillingPage'
@@ -50,6 +52,8 @@ const router = createBrowserRouter([
       { path: '/plays/:playId', element: <PlaySheetPage /> },
       { path: '/plays/:playId/reps', element: <RepsPage /> },
       { path: '/homework/:assignmentId', element: <HomeworkPage /> },
+      { path: '/learn', element: <CoursePage /> },
+      { path: '/learn/:slug', element: <LessonPage /> },
       // Draw a play, optionally into a playbook: /diagram?playbook=<folder id>.
       {
         path: '/diagram',

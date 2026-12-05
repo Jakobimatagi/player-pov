@@ -1,0 +1,232 @@
+{
+  "title": "Football IQ",
+  "tagline": "Learn the language your coaches use, so the playbook makes sense the first time.",
+  "modules": [
+    {
+      "title": "The field and the rules",
+      "lessons": [
+        {
+          "slug": "reading-the-field",
+          "title": "Reading the field",
+          "summary": "Yard lines, hashes and numbers are landmarks. Learn to use them for splits, depth and spacing.",
+          "minutes": 6,
+          "free": true
+        },
+        {
+          "slug": "downs-distance-clock",
+          "title": "Downs, distance and the clock",
+          "summary": "Why every play call starts with the down and distance, and how the clock changes what you call.",
+          "minutes": 6,
+          "free": true
+        },
+        {
+          "slug": "scoring-decisions",
+          "title": "Scoring and the choices around it",
+          "summary": "Six, three, two and one, and the decisions coaches make with each.",
+          "minutes": 5,
+          "free": true
+        },
+        {
+          "slug": "penalties-that-cost-games",
+          "title": "Penalties that cost games",
+          "summary": "The handful of flags that decide close games, and the habits that prevent them.",
+          "minutes": 6,
+          "free": true
+        },
+        {
+          "slug": "alignment-vocabulary",
+          "title": "The words for where people stand",
+          "summary": "Line of scrimmage, the box, strength, field and boundary, and how receivers are numbered.",
+          "minutes": 7,
+          "free": true
+        }
+      ]
+    },
+    {
+      "title": "Offense: who is on the field",
+      "lessons": [
+        {
+          "slug": "positions-and-letters",
+          "title": "Positions and their letters",
+          "summary": "X, Y, Z, H and F: why offenses name spots instead of players.",
+          "minutes": 6
+        },
+        {
+          "slug": "personnel-groupings",
+          "title": "Personnel: 11, 12, 21 and the rest",
+          "summary": "Two digits tell the whole sideline who goes in. Learn to read them in a second.",
+          "minutes": 6
+        },
+        {
+          "slug": "formations",
+          "title": "Formations",
+          "summary": "2x2, 3x1, empty, bunch and tight sets, and what each one asks the defense.",
+          "minutes": 8
+        },
+        {
+          "slug": "shifts-and-motion",
+          "title": "Shifts and motion",
+          "summary": "Moving before the snap to win leverage, change the count and find out man or zone.",
+          "minutes": 6
+        },
+        {
+          "slug": "anatomy-of-a-play-call",
+          "title": "Anatomy of a play call",
+          "summary": "Formation, motion, protection, concept: decode a full call one word at a time.",
+          "minutes": 7
+        }
+      ]
+    },
+    {
+      "title": "Offense: run game and protection",
+      "lessons": [
+        {
+          "slug": "gaps-and-techniques",
+          "title": "Gaps and techniques",
+          "summary": "A, B, C and D gaps and the numbers defenders line up on. Both sides of the ball use them.",
+          "minutes": 7
+        },
+        {
+          "slug": "zone-runs",
+          "title": "Zone runs",
+          "summary": "Inside zone and outside zone: blocking an area, and the running back's read.",
+          "minutes": 8
+        },
+        {
+          "slug": "gap-runs",
+          "title": "Gap runs",
+          "summary": "Power, counter and trap: pulling linemen, kick-outs and wrap-arounds.",
+          "minutes": 8
+        },
+        {
+          "slug": "pass-protection",
+          "title": "Pass protection",
+          "summary": "Slide, man and half-slide protection, who the back picks up, and what hot means.",
+          "minutes": 8
+        }
+      ]
+    },
+    {
+      "title": "Offense: pass game",
+      "lessons": [
+        {
+          "slug": "route-tree",
+          "title": "The route tree",
+          "summary": "The basic routes, their depths, and why a route is a landmark and not just a shape.",
+          "minutes": 7
+        },
+        {
+          "slug": "passing-concepts",
+          "title": "Passing concepts",
+          "summary": "High-low, horizontal and vertical stretches: how routes work together to beat a defender.",
+          "minutes": 9
+        },
+        {
+          "slug": "how-qbs-read",
+          "title": "How a quarterback reads a play",
+          "summary": "Progressions, reading one defender, and picking a side before the snap.",
+          "minutes": 8
+        },
+        {
+          "slug": "drops-and-timing",
+          "title": "Drops and timing",
+          "summary": "Quick game, dropback, play action and moving the pocket, and how footwork sets the route depth.",
+          "minutes": 8
+        },
+        {
+          "slug": "screens-and-rpos",
+          "title": "Screens and RPOs",
+          "summary": "Slowing down the rush and making one defender wrong on every snap.",
+          "minutes": 7
+        }
+      ]
+    },
+    {
+      "title": "Defense",
+      "lessons": [
+        {
+          "slug": "fronts-and-personnel",
+          "title": "Fronts and personnel",
+          "summary": "Even and odd fronts, 4-3 and 3-4, nickel and dime, and how a defense matches the offense.",
+          "minutes": 8
+        },
+        {
+          "slug": "coverage-shells",
+          "title": "One high, two high",
+          "summary": "The first thing to see before every snap: how many safeties are deep.",
+          "minutes": 6
+        },
+        {
+          "slug": "zone-coverage",
+          "title": "Zone coverage",
+          "summary": "Cover 2, Cover 3, quarters and Cover 6: who has which part of the field.",
+          "minutes": 9
+        },
+        {
+          "slug": "man-coverage",
+          "title": "Man coverage",
+          "summary": "Cover 1 and Cover 0, leverage, and the routes that beat man.",
+          "minutes": 7
+        },
+        {
+          "slug": "blitzes-and-pressure",
+          "title": "Blitzes and pressure",
+          "summary": "Who comes, who drops, and what the offense must do when there are more rushers than blockers.",
+          "minutes": 8
+        },
+        {
+          "slug": "reading-the-defense",
+          "title": "Reading the defense before the snap",
+          "summary": "Safety depth, corner leverage and motion: clues that tell you what is coming.",
+          "minutes": 8
+        }
+      ]
+    },
+    {
+      "title": "Special teams and situations",
+      "lessons": [
+        {
+          "slug": "special-teams-phases",
+          "title": "The six phases of special teams",
+          "summary": "Kickoff, kick return, punt, punt return, field goal and field goal block.",
+          "minutes": 7
+        },
+        {
+          "slug": "situational-football",
+          "title": "Situational football",
+          "summary": "Red zone, short yardage, two-minute and fourth down: how the calls change.",
+          "minutes": 8
+        },
+        {
+          "slug": "stats-that-matter",
+          "title": "The numbers that win games",
+          "summary": "Turnovers, explosive plays, third down and red zone: what coaches track and why.",
+          "minutes": 6
+        }
+      ]
+    },
+    {
+      "title": "Becoming a student of the game",
+      "lessons": [
+        {
+          "slug": "watching-film",
+          "title": "How to watch film",
+          "summary": "Stop watching the ball. What to look for at your position, one play at a time.",
+          "minutes": 7
+        },
+        {
+          "slug": "game-week",
+          "title": "Your game week",
+          "summary": "A day-by-day routine for learning the plan and showing up ready on Friday.",
+          "minutes": 6
+        },
+        {
+          "slug": "studying-with-scheme-hq",
+          "title": "Studying your playbook in Scheme HQ",
+          "summary": "Use the field view, homework and reps to learn your assignments faster.",
+          "minutes": 5
+        }
+      ]
+    }
+  ]
+}

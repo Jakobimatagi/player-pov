@@ -6,6 +6,7 @@ import { CoachLayout } from './CoachLayout'
 import { PlayerActivityCard, type MyActivity } from './PlayerActivityCard'
 import { HomeworkCard } from './HomeworkCard'
 import { MyDepthCard } from './MyDepthCard'
+import { CourseCard } from '../learn/CourseCard'
 
 type Load = { status: 'loading' } | { status: 'error' } | { status: 'ready'; plays: AssignedPlay[] }
 
@@ -49,6 +50,7 @@ export function PlayerHome({
       <PlayerActivityCard teamId={teamId} userId={userId} initial={initialActivity} />
       <HomeworkCard teamId={teamId} userId={userId} />
       <MyDepthCard teamId={teamId} userId={userId} />
+      <CourseCard />
       {load.status === 'loading' && <p className="text-sm text-muted-foreground">Loading…</p>}
       {load.status === 'error' && <p>Couldn&apos;t load your plays.</p>}
       {load.status === 'ready' && load.plays.length === 0 && (

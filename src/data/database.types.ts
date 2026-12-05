@@ -965,6 +965,53 @@ export type Database = {
         Update: Record<string, never>
         Relationships: []
       }
+      /** One row per course buyer. Each user reads their own; the Stripe webhook writes. */
+      course_purchases: {
+        Row: {
+          user_id: string
+          stripe_checkout_session: string
+          stripe_payment_intent: string | null
+          stripe_customer: string | null
+          amount_total: number | null
+          currency: string | null
+          purchased_at: string
+          refunded_at: string | null
+        }
+        Insert: Record<string, never>
+        Update: Record<string, never>
+        Relationships: []
+      }
+      /** The course outline. Anyone can read it; migrations write it. */
+      course_lessons: {
+        Row: {
+          slug: string
+          module_position: number
+          module_title: string
+          position: number
+          title: string
+          summary: string
+          minutes: number
+          free: boolean
+          ready: boolean
+        }
+        Insert: Record<string, never>
+        Update: Record<string, never>
+        Relationships: []
+      }
+      /** Lesson text. Readable when the lesson is free or the caller has bought the course. */
+      course_lesson_bodies: {
+        Row: { slug: string; body: string }
+        Insert: Record<string, never>
+        Update: Record<string, never>
+        Relationships: []
+      }
+      /** Lessons the caller has finished. user_id defaults to the caller. */
+      course_progress: {
+        Row: { user_id: string; slug: string; completed_at: string }
+        Insert: { slug: string; user_id?: string }
+        Update: Record<string, never>
+        Relationships: []
+      }
     }
     Views: {
       roster_public: {
@@ -979,6 +1026,10 @@ export type Database = {
       }
     }
     Functions: {
+      course_access: {
+        Args: Record<string, never>
+        Returns: boolean
+      }
       accept_invite:
         | {
             Args: { p_invite_id: string }
