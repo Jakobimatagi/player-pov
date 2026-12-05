@@ -10,13 +10,17 @@
  *
  * The calibration and tracks are saved to `clip_tracks`; the video is never uploaded.
  */
-import { useEffect, useMemo, useState, type ReactNode } from 'react'
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Crosshair, Footprints, Loader2, RotateCcw, ScanSearch, Users, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { loadClipTracks, saveClipTracks, type ChartMeta } from '../data/clipTracks'
 import type { FormationTemplate } from '../diagram/templates'
 import { fieldConfig, type HashRule } from '../field/fieldConfig'
+import { findSnap } from '../vision/autoSnap'
 import { project, type Mat3, type Point } from '../vision/calibrate'
+import type { Detector } from '../vision/detector'
+import { guessFormation, snapSeedsToPlayers } from '../vision/formationGuess'
+import { proposeCalibration, shiftCalibration, snapToPaint } from '../vision/lineSnap'
 import { CalibrationOverlay } from '../vision/CalibrationOverlay'
 import {
   initialCalibration,
@@ -31,10 +35,17 @@ import { FieldMarkersOverlay, type FieldMarker } from '../vision/FieldMarkersOve
 import { landmarkLabel, type Half } from '../vision/fieldGrid'
 import { moveSeed, type SnapSpot } from '../vision/seed'
 import { tracksToSource, type TrackedPlay } from '../vision/toSource'
-import { LINEMEN_ON_TEMPLATE, track, type SeedPlayer, type TrackResult } from '../vision/track'
+import {
+  footPoint,
+  LINEMEN_ON_TEMPLATE,
+  track,
+  type FrameDetections,
+  type SeedPlayer,
+  type TrackResult,
+} from '../vision/track'
 import { decodeTracks, encodeTracks, TracksTooLargeError } from '../vision/trackStore'
-import { playName, type ChartClip } from './chartClips'
-import { startChart } from './chartStart'
+import { formatClipTime, playName, snapFromTime, type ChartClip } from './chartClips'
+import { offenseFormations, startChart, type ChartStart } from './chartStart'
 import type { ClipControls, ClipMedia } from './ClipPlayer'
 import {
   chartedSide,
@@ -45,7 +56,19 @@ import {
   trackMarkers,
 } from './trackPlay'
 
-type Step = 'idle' | 'calibrate' | 'ball' | 'seed' | 'tracking' | 'review'
+type Step = 'idle' | 'finding' | 'propose' | 'calibrate' | 'ball' | 'seed' | 'tracking' | 'review'
+
+/** The last calibration accepted per camera angle in this tab: the next clip starts from it. */
+const lastCalibration = new Map<string, Mat3>()
+
+/** Seconds of the clip searched for the snap (a Hudl clip starts just before it). */
+const SNAP_SEARCH_SECONDS = 4
+
+/** Players found in a frame, in field yards. */
+function playersInYards(H: Mat3, frame: FrameDetections | null): Point[] {
+  if (frame == null) return []
+  return frame.detections.filter((d) => d.score >= 0.3).map((d) => project(H, footPoint(d)))
+}
 
 const SELECT =
   'h-8 rounded-lg border border-input bg-transparent px-2 text-sm outline-none focus-visible:focus-ring dark:bg-control/30'
@@ -115,6 +138,7 @@ export function useClipTracking({
   demo,
   templates,
   onTracked,
+  onSnap,
 }: {
   clip: ChartClip
   media: ClipMedia | null
@@ -126,6 +150,8 @@ export function useClipTracking({
   templates: readonly FormationTemplate[]
   /** A tracked play is ready for the editor. */
   onTracked: (play: TrackedPlay) => void
+  /** Record the snap found from player motion, ms inside the clip. */
+  onSnap: (snapMs: number) => void
 }): ClipTracking {
   const [step, setStep] = useState<Step>('idle')
   const [hashRule, setHashRule] = useState<HashRule>('NFHS')
@@ -142,6 +168,12 @@ export function useClipTracking({
   const [error, setError] = useState<string | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
   const [restored, setRestored] = useState(false)
+  const [proposal, setProposal] = useState<{ H: Mat3; used: number } | null>(null)
+  const [chosen, setChosen] = useState<ChartStart | null>(null)
+  const [early, setEarly] = useState<FrameDetections[]>([])
+  const [busy, setBusy] = useState(false)
+  const frameImage = useRef<ImageData | null>(null)
+  const detectorRef = useRef<Promise<Detector> | null>(null)
 
   const cfg = useMemo(() => fieldConfig(hashRule), [hashRule])
   const solved = useMemo(() => solve(cal, cfg), [cal, cfg])
@@ -150,6 +182,7 @@ export function useClipTracking({
       startChart({ name: playName(clip), side: clip.side, formation: clip.formation, templates }),
     [clip, templates],
   )
+  const current = chosen ?? start
   const snapT = clip.snapMs != null ? clip.snapMs / 1000 : null
   const onAngle = media != null && calibration != null && media.angle === calibration.angle
 
@@ -179,6 +212,87 @@ export function useClipTracking({
   }, [clip.id, demo])
 
   useEffect(() => () => abort?.abort(), [abort])
+  useEffect(
+    () => () => {
+      void detectorRef.current?.then((d) => d.terminate()).catch(() => {})
+    },
+    [],
+  )
+
+  /** One detector for the clip, loaded on first use (the model and runtime are large). */
+  function getDetector(): Promise<Detector> {
+    if (detectorRef.current == null) {
+      detectorRef.current = import('../vision/detector').then(async ({ createDetector }) => {
+        const d = createDetector()
+        await d.init()
+        return d
+      })
+      detectorRef.current.catch(() => {
+        detectorRef.current = null
+      })
+    }
+    return detectorRef.current
+  }
+
+  /** Detections in the frame on screen now (the snap frame), for seeding. */
+  async function detectShownFrame(): Promise<FrameDetections | null> {
+    const at = controls.current?.currentTime() ?? 0
+    const nearest = early.reduce<FrameDetections | null>(
+      (a, f) =>
+        Math.abs(f.t - at) < 0.06 && (a == null || Math.abs(f.t - at) < Math.abs(a.t - at)) ? f : a,
+      null,
+    )
+    if (nearest) return nearest
+    const image = controls.current?.grabFrame()
+    if (image == null || typeof createImageBitmap === 'undefined') return null
+    const d = await getDetector()
+    const bitmap = await createImageBitmap(image)
+    const { result } = await d.detect(bitmap, { frameIndex: 0, t: at })
+    return { t: result.t, detections: result.detections }
+  }
+
+  async function findTheSnap() {
+    if (media == null) return
+    setError(null)
+    setNotice(null)
+    setStep('finding')
+    const controller = new AbortController()
+    setAbort(controller)
+    try {
+      const [d, { sampleFrames }] = await Promise.all([getDetector(), import('../vision/decode')])
+      const blob = await media.file.open()
+      const frames: FrameDetections[] = []
+      for await (const sampled of sampleFrames(blob, { signal: controller.signal })) {
+        if (sampled.t > SNAP_SEARCH_SECONDS) {
+          sampled.frame.close()
+          break
+        }
+        const { result } = await d.detect(sampled.frame, {
+          frameIndex: sampled.index,
+          t: sampled.t,
+        })
+        frames.push({ t: result.t, detections: result.detections })
+      }
+      setEarly(frames)
+      const guess = findSnap(frames, { maxSeconds: SNAP_SEARCH_SECONDS })
+      if (guess == null) {
+        setError('No clear snap in the first seconds. Step to it and press Set snap.')
+      } else {
+        onSnap(snapFromTime(clip, guess.t))
+        await controls.current?.seekTo(guess.t)
+        setNotice(
+          `Snap found at ${formatClipTime(guess.t)}${guess.confidence < 0.5 ? ' (not sure: check it)' : ''}.`,
+        )
+      }
+    } catch (err) {
+      if (!(err instanceof DOMException && err.name === 'AbortError')) {
+        setError(message(err, 'Could not look for the snap.'))
+      }
+    } finally {
+      setAbort(null)
+      setStep('idle')
+    }
+  }
 
   async function persist(H: Mat3, chart: ChartMeta, tracked: TrackResult | null) {
     if (demo || teamId == null) return
@@ -203,17 +317,49 @@ export function useClipTracking({
     if (snapT != null) controls.current?.seek(snapT)
   }
 
-  function beginCalibrate() {
+  async function beginCalibrate() {
     setError(null)
     setNotice(null)
-    goToSnap()
     setCal((c) => resetTaps(c))
+    if (snapT != null) await controls.current?.seekTo(snapT)
+    const image = controls.current?.grabFrame() ?? null
+    frameImage.current = image
+    const previous =
+      media == null
+        ? undefined
+        : calibration?.angle === media.angle
+          ? calibration.H
+          : lastCalibration.get(media.angle)
+    if (image && previous) {
+      const found = proposeCalibration(image, previous, cfg)
+      if (found) {
+        setProposal({ H: found.H, used: found.used.length })
+        setStep('propose')
+        return
+      }
+      setNotice('The last calibration doesn’t fit this frame; tap the four points.')
+    }
     setStep('calibrate')
   }
 
+  /** A tap lands on the painted crossing under it; a drag (nudging a placed point) doesn't. */
+  function placeCalibrationPoint(id: string, p: Point) {
+    const placed = cal.points.find((q) => q.id === id)?.image != null
+    const image = frameImage.current
+    const snapped = !placed && image ? snapToPaint(image, p) : null
+    setCal((c) => placePoint(c, id, snapped?.point ?? p))
+  }
+
   function acceptCalibration() {
-    if (solved.status !== 'ok' || media == null) return
-    const next = { H: solved.H, angle: media.angle }
+    if (solved.status !== 'ok') return
+    acceptH(solved.H)
+  }
+
+  function acceptH(H: Mat3) {
+    if (media == null) return
+    const next = { H, angle: media.angle }
+    lastCalibration.set(media.angle, H)
+    setProposal(null)
     setCalibration(next)
     setSnap(null)
     setResult(null)
@@ -222,11 +368,41 @@ export function useClipTracking({
     setStep('ball')
   }
 
-  function placeBall(at: Point) {
+  async function placeBall(at: Point) {
+    if (calibration == null) return
     const spot = snapFromBall(at, direction)
     setSnap(spot)
-    setSeeds(seedsForClip(start, spot))
+    setSeeds(seedsForClip(current, spot))
     setStep('seed')
+    setBusy(true)
+    try {
+      const players = playersInYards(calibration.H, await detectShownFrame())
+      if (players.length < 8) return
+      // What the film shows at the snap, against what the breakdown says.
+      const guess = guessFormation(offenseFormations(templates), players, spot, {
+        breakdownName: start.formation ?? clip.formation,
+      })
+      let base = start
+      if (guess.best && guess.best.matched >= 8 && guess.best.name !== start.formation) {
+        base = startChart({
+          name: playName(clip),
+          side: clip.side,
+          formation: guess.best.name,
+          templates,
+        })
+      }
+      setChosen(base === start ? null : base)
+      const placed = snapSeedsToPlayers(seedsForClip(base, spot), players)
+      setSeeds(placed.seeds)
+      const said = clip.formation ? ` (breakdown: ${clip.formation})` : ''
+      setNotice(
+        `${guess.best ? `Looks like ${guess.best.name}${guess.agreesWithBreakdown === false ? said : ''}. ` : ''}${placed.moved} of ${placed.seeds.length} dots put on players.`,
+      )
+    } catch {
+      // No detector (model not hosted): the dots stay on the formation for the coach to place.
+    } finally {
+      setBusy(false)
+    }
   }
 
   function flipDirection() {
@@ -235,7 +411,7 @@ export function useClipTracking({
     if (snap) {
       const spot = { ...snap, direction: next }
       setSnap(spot)
-      setSeeds(seedsForClip(start, spot))
+      setSeeds(seedsForClip(current, spot))
     }
   }
 
@@ -244,7 +420,7 @@ export function useClipTracking({
       snap: spot,
       side: chartedSide(clip.side),
       name: playName(clip),
-      ...(start.formation ? { formation: start.formation } : {}),
+      ...(current.formation ? { formation: current.formation } : {}),
     })
     setWarnings(play.warnings)
     onTracked(play)
@@ -259,15 +435,8 @@ export function useClipTracking({
     setStep('tracking')
     const end = (clip.endMs - clip.startMs) / 1000
     setProgress({ t: snapT, end })
-    let detector: { terminate(): void } | null = null
     try {
-      const [{ createDetector }, { sampleFrames }] = await Promise.all([
-        import('../vision/detector'),
-        import('../vision/decode'),
-      ])
-      const d = createDetector()
-      detector = d
-      await d.init()
+      const [d, { sampleFrames }] = await Promise.all([getDetector(), import('../vision/decode')])
       const blob = await media.file.open()
       const frames = await detectFrames({
         frames: sampleFrames(blob, { signal: controller.signal }),
@@ -294,7 +463,6 @@ export function useClipTracking({
         setStep('seed')
       }
     } finally {
-      detector?.terminate()
       setProgress(null)
       setAbort(null)
     }
@@ -310,8 +478,19 @@ export function useClipTracking({
           calibration={cal}
           solved={solved}
           showGrid
-          onPlace={(id, p) => setCal((c) => placePoint(c, id, p))}
+          onPlace={placeCalibrationPoint}
           onSelect={(id) => setCal((c) => selectPoint(c, id))}
+        />
+      )
+    }
+    if (step === 'propose' && proposal) {
+      return (
+        <FieldMarkersOverlay
+          frame={frame}
+          H={proposal.H}
+          anchor={visibleAnchor(proposal.H, m)}
+          markers={[]}
+          grid={cfg}
         />
       )
     }
@@ -329,7 +508,7 @@ export function useClipTracking({
           markers={ball}
           grid={cfg}
           cursor="crosshair"
-          onTap={placeBall}
+          onTap={(at) => void placeBall(at)}
         />
       )
     }
@@ -362,6 +541,56 @@ export function useClipTracking({
   const wrongAngle = calibration != null && media != null && !onAngle && step !== 'calibrate'
 
   const body = (() => {
+    if (step === 'finding') {
+      return (
+        <div className="flex flex-wrap items-center gap-3">
+          <Loader2 className="size-4 animate-spin" />
+          <span className="text-sm" role="status">
+            Looking for the snap…
+          </span>
+          <Button size="sm" variant="ghost" onClick={() => abort?.abort()}>
+            <X /> Stop
+          </Button>
+        </div>
+      )
+    }
+    if (step === 'propose' && proposal) {
+      return (
+        <>
+          <p className="text-sm">
+            Calibrated from the last clip ({proposal.used} crossings found on the paint). Do the
+            lines sit on the painted ones?
+          </p>
+          <div className="flex flex-wrap gap-2">
+            <Button size="sm" onClick={() => acceptH(proposal.H)}>
+              <Crosshair /> Use it
+            </Button>
+            <Button
+              size="sm"
+              variant="outline"
+              aria-label="Shift the grid 5 yards left"
+              onClick={() => setProposal({ ...proposal, H: shiftCalibration(proposal.H, 5) })}
+            >
+              ← 5 yd
+            </Button>
+            <Button
+              size="sm"
+              variant="outline"
+              aria-label="Shift the grid 5 yards right"
+              onClick={() => setProposal({ ...proposal, H: shiftCalibration(proposal.H, -5) })}
+            >
+              5 yd →
+            </Button>
+            <Button size="sm" variant="ghost" onClick={() => setStep('calibrate')}>
+              Tap it myself
+            </Button>
+          </div>
+          <p className="text-xs text-muted-foreground">
+            Yard lines repeat every 5 yards: if the grid is one line off, shift it.
+          </p>
+        </>
+      )
+    }
     if (step === 'calibrate') {
       const active = cal.points.find((p) => p.id === cal.activeId)
       return (
@@ -430,7 +659,7 @@ export function useClipTracking({
             <Button size="sm" variant="outline" onClick={flipDirection}>
               Offense goes {direction === 1 ? 'right →' : '← left'}
             </Button>
-            <Button size="sm" variant="ghost" onClick={beginCalibrate}>
+            <Button size="sm" variant="ghost" onClick={() => void beginCalibrate()}>
               Recalibrate
             </Button>
           </div>
@@ -441,8 +670,9 @@ export function useClipTracking({
       return (
         <>
           <p className="text-sm">
-            Lined up from {start.formation ?? 'a base formation'}. Drag any dot that isn’t on its
-            player.
+            {busy
+              ? 'Finding the players at the snap…'
+              : `Lined up from ${current.formation ?? 'a base formation'}. Drag any dot that isn’t on its player.`}
           </p>
           <div className="flex flex-wrap items-center gap-2">
             <Button size="sm" onClick={() => void runTracking()}>
@@ -510,13 +740,13 @@ export function useClipTracking({
               variant="outline"
               onClick={() => {
                 goToSnap()
-                if (snap) setSeeds(seedsForClip(start, snap))
+                if (snap) setSeeds(seedsForClip(current, snap))
                 setStep(snap ? 'seed' : 'ball')
               }}
             >
               <Users /> Track again
             </Button>
-            <Button size="sm" variant="ghost" onClick={beginCalibrate}>
+            <Button size="sm" variant="ghost" onClick={() => void beginCalibrate()}>
               Recalibrate
             </Button>
           </div>
@@ -530,7 +760,19 @@ export function useClipTracking({
           through the clip. Everything runs on this computer.
         </p>
         <div className="flex flex-wrap gap-2">
-          <Button size="sm" disabled={needsSnap || media == null} onClick={beginCalibrate}>
+          <Button
+            size="sm"
+            variant={needsSnap ? 'default' : 'outline'}
+            disabled={media == null}
+            onClick={() => void findTheSnap()}
+          >
+            <Footprints /> Find the snap
+          </Button>
+          <Button
+            size="sm"
+            disabled={needsSnap || media == null}
+            onClick={() => void beginCalibrate()}
+          >
             <ScanSearch /> Track this play
           </Button>
           {calibration != null && onAngle ? (
@@ -541,14 +783,18 @@ export function useClipTracking({
               onClick={() => {
                 goToSnap()
                 setStep(snap ? 'seed' : 'ball')
-                if (snap) setSeeds(seedsForClip(start, snap))
+                if (snap) setSeeds(seedsForClip(current, snap))
               }}
             >
               Use the saved calibration
             </Button>
           ) : null}
         </div>
-        {needsSnap ? <p className="text-xs text-muted-foreground">Set the snap first.</p> : null}
+        {needsSnap ? (
+          <p className="text-xs text-muted-foreground">
+            Set the snap first, or let it find the moment the players start moving.
+          </p>
+        ) : null}
       </>
     )
   })()
