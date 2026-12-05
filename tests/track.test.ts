@@ -11,7 +11,7 @@ import {
   projectDetections,
   track,
   type Detection,
-  type DetectionFrame,
+  type FrameDetections,
   type SeedPlayer,
 } from '../src/vision/track'
 import { decodeTracks, encodeTracks, MAX_TRACKS_BYTES, storedBytes } from '../src/vision/trackStore'
@@ -53,7 +53,7 @@ function detect(at: Point, r: () => number, noisePx = 1.5, score = 0.9): Detecti
   const height = Math.max(20, Math.abs(foot.y - head.y) * 2.5)
   const fx = foot.x + noisePx * gauss(r)
   const fy = foot.y + noisePx * gauss(r)
-  return { box: { x: fx - height / 4, y: fy - height, width: height / 2, height }, score }
+  return { box: { x: fx - height / 4, y: fy - height, w: height / 2, h: height }, score }
 }
 
 type Path = (t: number) => Point
@@ -76,9 +76,9 @@ interface Sim {
   noisePx?: number
 }
 
-function simulate(sim: Sim): DetectionFrame[] {
+function simulate(sim: Sim): FrameDetections[] {
   const r = rng(sim.seed ?? 1)
-  const frames: DetectionFrame[] = []
+  const frames: FrameDetections[] = []
   for (let i = 0; i <= sim.seconds * FPS; i++) {
     const t = i / FPS
     const dets: Detection[] = []
@@ -144,7 +144,7 @@ describe('projectDetections', () => {
   it('maps the foot point (bottom-centre of the box) back to yards', () => {
     const at = { x: 45, y: 20 }
     const d = detect(at, rng(1), 0)
-    expect(footPoint(d).y).toBeCloseTo(d.box.y + d.box.height)
+    expect(footPoint(d).y).toBeCloseTo(d.box.y + d.box.h)
     const [f] = projectDetections(H, [d])
     expect(f!.at.x).toBeCloseTo(at.x, 6)
     expect(f!.at.y).toBeCloseTo(at.y, 6)
@@ -153,9 +153,7 @@ describe('projectDetections', () => {
   it('uses an explicit foot point when given', () => {
     const at = { x: 50, y: 30 }
     const foot = projectW(G, at)
-    const [f] = projectDetections(H, [
-      { box: { x: 0, y: 0, width: 10, height: 30 }, score: 1, foot },
-    ])
+    const [f] = projectDetections(H, [{ box: { x: 0, y: 0, w: 10, h: 30 }, score: 1, foot }])
     expect(f!.at.x).toBeCloseTo(50, 6)
     expect(f!.at.y).toBeCloseTo(30, 6)
   })
@@ -165,7 +163,7 @@ describe('projectDetections', () => {
     const off = projectW(G, { x: 50, y: 70 })
     const out = projectDetections(H, [
       detect({ x: 40, y: 10 }, r, 0, 0.1),
-      { box: { x: off.x - 5, y: off.y - 30, width: 10, height: 30 }, score: 0.9 },
+      { box: { x: off.x - 5, y: off.y - 30, w: 10, h: 30 }, score: 0.9 },
       detect({ x: 40, y: 10 }, r, 0, 0.9),
     ])
     expect(out).toHaveLength(1)
@@ -178,6 +176,34 @@ describe('projectDetections', () => {
       detect({ x: 50, y: 48 }, r, 0),
     ])
     expect(far!.cov[2]).toBeGreaterThan(near!.cov[2])
+  })
+})
+
+describe('detector output (#101) passes straight in', () => {
+  it('accepts frames shaped like FrameDetections from detection.ts', () => {
+    const paths = new Map<string, Path>([['h', line({ x: 52, y: 20 }, 1, 6)]])
+    // What the detector emits: frame index and size on each frame, a foot on every detection.
+    const fromDetector: {
+      frameIndex: number
+      t: number
+      width: number
+      height: number
+      detections: {
+        box: { x: number; y: number; w: number; h: number }
+        score: number
+        foot: { x: number; y: number }
+      }[]
+    }[] = simulate({ paths, seconds: 1 }).map((f, frameIndex) => ({
+      frameIndex,
+      t: f.t,
+      width: 1920,
+      height: 1080,
+      detections: f.detections.map((d) => ({ ...d, foot: footPoint(d) })),
+    }))
+    const result = track(H, seedsFrom(paths), fromDetector)
+    for (let i = 0; i < fromDetector.length; i++) {
+      expect(errorAt(result, 'h', paths.get('h')!, i)).toBeLessThan(1)
+    }
   })
 })
 

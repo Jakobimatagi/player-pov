@@ -24,10 +24,11 @@ import type { Mat3, Point } from './calibrate'
 /**
  * One person the detector found in one frame. Everything is in the video's own pixels
  * (`videoWidth` × `videoHeight`, origin top-left), the same space calibration taps use.
+ * Shaped like `Detection` in `detection.ts` (#101), so detector output passes straight in.
  */
 export interface Detection {
-  /** Axis-aligned box: top-left corner plus size, in pixels. */
-  box: { x: number; y: number; width: number; height: number }
+  /** Axis-aligned box: top-left corner plus width and height, in pixels. */
+  box: { x: number; y: number; w: number; h: number }
   /** Detector confidence, 0–1. */
   score: number
   /**
@@ -38,8 +39,11 @@ export interface Detection {
   foot?: Point
 }
 
-/** Every detection in one decoded frame. Frames must be passed in time order. */
-export interface DetectionFrame {
+/**
+ * Every detection in one decoded frame. Frames must be passed in time order. The detector's
+ * `FrameDetections` (#101) also carries frame index and size; the tracker needs only these.
+ */
+export interface FrameDetections {
   /** Seconds on the clip's clock (`HTMLVideoElement.currentTime` / `VideoFrame.timestamp`). */
   t: number
   detections: readonly Detection[]
@@ -47,7 +51,7 @@ export interface DetectionFrame {
 
 /** Ground point of a detection: its `foot`, or the bottom-centre of its box. */
 export function footPoint(d: Detection): Point {
-  return d.foot ?? { x: d.box.x + d.box.width / 2, y: d.box.y + d.box.height }
+  return d.foot ?? { x: d.box.x + d.box.w / 2, y: d.box.y + d.box.h }
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -227,7 +231,7 @@ export function projectDetections(
     const j01 = (H[1] * w - a * H[7]) / w2
     const j10 = (H[3] * w - b * H[6]) / w2
     const j11 = (H[4] * w - b * H[7]) / w2
-    const s = Math.max(o.minFootNoisePx, o.footNoise * d.box.height)
+    const s = Math.max(o.minFootNoisePx, o.footNoise * d.box.h)
     const s2 = s * s
     const floor = o.minMeasureStd * o.minMeasureStd
     out.push({
@@ -444,7 +448,7 @@ const BLOCKED = 1e9
 export function track(
   H: Mat3,
   seeds: readonly SeedPlayer[],
-  frames: readonly DetectionFrame[],
+  frames: readonly FrameDetections[],
   options: TrackOptions = {},
 ): TrackResult {
   const o = { ...DEFAULTS, ...options }
