@@ -187,7 +187,7 @@ select throws_ok(
   'the depth chart is not on Starter'
 );
 select throws_ok(
-  $$insert into public.film (team_id, title, size_bytes) values ('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbb01', 'Game', 1000)$$,
+  $$insert into public.film (team_id, title) values ('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbb01', 'Game')$$,
   'PLAN1', null,
   'game film is not on Starter'
 );
@@ -209,7 +209,7 @@ select lives_ok(
   'Program takes a second coach'
 );
 select lives_ok(
-  $$insert into public.film (team_id, title, size_bytes) values ('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbb02', 'Game', 1000)$$,
+  $$insert into public.film (team_id, title) values ('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbb02', 'Game')$$,
   'Program takes film'
 );
 select lives_ok(

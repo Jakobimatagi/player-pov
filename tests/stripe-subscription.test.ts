@@ -23,18 +23,17 @@ describe('stripe subscription state', () => {
       plan: 'team',
       status: 'active',
       periodEnd: new Date(1825000000 * 1000).toISOString(),
-      filmBlocks: 0,
     })
   })
 
-  it('counts film add-on blocks by quantity', () => {
+  it('ignores add-on items, including the retired film add-on', () => {
     const sub = {
       ...base,
       items: {
         data: [...base.items.data, { quantity: 3, price: { metadata: { addon: 'film_50gb' } } }],
       },
     }
-    expect(subscriptionState(sub)?.filmBlocks).toBe(3)
+    expect(subscriptionState(sub)).toEqual(subscriptionState(base))
   })
 
   it('falls back to the subscription period and an expanded customer', () => {

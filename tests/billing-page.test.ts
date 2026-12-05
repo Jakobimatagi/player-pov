@@ -19,7 +19,6 @@ const paid: TeamBilling = {
   ...DEMO_BILLING,
   plan: 'team',
   limits: { coaches: null, players: null, plays: null },
-  filmQuota: 10 * 1024 ** 3,
   status: 'active',
   renewsAt: '2027-11-22T21:50:06Z',
   hasCustomer: true,
@@ -100,7 +99,7 @@ describe('billing page (no backend)', () => {
     expect(html).toContain('Starter')
     expect(html).toContain('18 of 25')
     expect(html).toContain('12 of 15')
-    expect(html).toContain('Not included')
+    expect(html).not.toContain('Not included')
     expect(html).toContain('Upgrade to Team')
     expect(html).toContain('Upgrade to Program')
     expect(html).not.toContain('Manage billing')

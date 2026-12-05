@@ -67,12 +67,12 @@ insert into public.memberships (team_id, user_id, role, position) values
 
 -- 1. The plans and their limits.
 select results_eq(
-  $$select id, max_coaches, max_players, max_plays, max_teams, film_bytes_per_team
+  $$select id, max_coaches, max_players, max_plays, max_teams
     from public.plans order by array_position(array['starter', 'team', 'program'], id)$$,
-  $$values ('starter'::text, 1, 25, 15, 1, 0::bigint),
-           ('team'::text, null::int, null::int, null::int, 1, 10737418240::bigint),
-           ('program'::text, null::int, null::int, null::int, 4, 10737418240::bigint)$$,
-  'Starter is 1 coach, 25 players, 15 plays, no film; Team and Program are unlimited'
+  $$values ('starter'::text, 1, 25, 15, 1),
+           ('team'::text, null::int, null::int, null::int, 1),
+           ('program'::text, null::int, null::int, null::int, 4)$$,
+  'Starter is 1 coach, 25 players, 15 plays; Team and Program are unlimited'
 );
 
 -- 2. Effective plan, as the database sees it.
@@ -167,12 +167,8 @@ select throws_ok(
   '42501', null,
   'the head coach cannot link their team to another account'
 );
-select throws_ok(
-  $$update public.teams set film_quota_bytes = 999999999999
-    where id = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbb01'$$,
-  '42501', null,
-  'the head coach cannot raise their film quota'
-);
+select hasnt_column('public', 'teams', 'film_quota_bytes',
+  'there is no film quota to raise: film is no longer stored (20261215000000)');
 select throws_ok(
   $$update public.plans set max_plays = null where id = 'starter'$$,
   '42501', null,

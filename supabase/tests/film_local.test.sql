@@ -1,5 +1,5 @@
 begin;
-select plan(25);
+select plan(23);
 set local search_path = public, extensions, auth;
 
 -- Hudl export film (20261213000000_film_local_clips.sql). Team A: 11 head coach, 12 offensive
@@ -77,17 +77,20 @@ insert into public.memberships (team_id, user_id, role, position, coordinates) v
   ('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbb01', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa14', 'player', 'WR', null),
   ('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbb02', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa21', 'head_coach', null, null);
 
--- An uploaded film on Team A, so the checks that files only go on local film have a clip.
+-- A film uploaded before storage was retired (20261215000000) on Team A, so the checks that
+-- files only go on export film have a clip. New uploads are refused, so the guard is off.
 select pg_temp.worker();
-insert into public.film (id, team_id, title, size_bytes)
-values ('ffffffff-ffff-4fff-8fff-ffffffffff01', 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbb01', 'Uploaded', 1000);
+set local session_replication_role = replica;
+insert into public.film (id, team_id, title, source)
+values ('ffffffff-ffff-4fff-8fff-ffffffffff01', 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbb01', 'Uploaded', 'upload');
+set local session_replication_role = origin;
 insert into public.film_clips (id, team_id, film_id, play_number, start_ms, end_ms)
 values ('99999999-9999-4999-8999-999999999901', 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbb01',
         'ffffffff-ffff-4fff-8fff-ffffffffff01', 1, 0, 5000);
 
 set local role authenticated;
 
--- 1. The game row: no file, no size, nothing counted against storage.
+-- 1. The game row.
 select pg_temp.login('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa12');
 select lives_ok(
   $$insert into public.film (team_id, title, opponent, game_date, source, created_by)
@@ -99,42 +102,29 @@ select lives_ok(
 select set_config('test.game',
   (select id::text from public.film where title = 'Mountain Ridge vs Corner Canyon'), true);
 select results_eq(
-  $$select status, storage_key, size_bytes, proxy_key
-    from public.film where id = current_setting('test.game')::uuid$$,
-  $$values ('local'::text, null::text, null::bigint, null::text)$$,
-  'an export game is local, with no storage key and no size'
-);
-select lives_ok(
-  $$insert into public.film (team_id, title, source, size_bytes, created_by)
-    values ('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbb01', 'Sized', 'hudl_export', 5000,
-            'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa12')$$,
-  'a size sent for an export game is dropped, not stored'
-);
-select is(
-  (select size_bytes from public.film where title = 'Sized'),
-  null::bigint,
-  'the export game keeps no size'
+  $$select status, source from public.film where id = current_setting('test.game')::uuid$$,
+  $$values ('charting'::text, 'hudl_export'::text)$$,
+  'an export game starts out charting'
 );
 select throws_ok(
-  $$insert into public.film (team_id, title, created_by)
-    values ('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbb01', 'No size', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa12')$$,
+  $$insert into public.film (team_id, title, source, created_by)
+    values ('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbb01', 'Upload', 'upload', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa12')$$,
   '23514', null,
-  'an uploaded film still needs its size'
+  'film can no longer be uploaded'
 );
 select throws_ok(
   $$update public.film set status = 'ready' where id = current_setting('test.game')::uuid$$,
-  '42501', null,
-  'a coach cannot move an export game out of local'
+  '23514', null,
+  'a film is charting or done'
 );
 select throws_ok(
   $$update public.film set source = 'upload' where id = current_setting('test.game')::uuid$$,
   '42501', null,
   'a film keeps its source'
 );
-select is(
-  (select film_used from public.team_billing('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbb01')),
-  1000::bigint,
-  'export games do not count toward film storage'
+select lives_ok(
+  $$update public.film set status = 'done' where id = current_setting('test.game')::uuid$$,
+  'a coach marks the game done'
 );
 
 -- 2. One clip per play, 205 of them, through RLS as a coach. Times are inside each clip.
@@ -221,7 +211,7 @@ select throws_ok(
     values ('99999999-9999-4999-8999-999999999901', 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbb01',
             'Wide', 'x.mp4', 1, repeat('b', 64))$$,
   '23514', null,
-  'a clip on uploaded film has no local files'
+  'a clip on film uploaded before the retirement has no local files'
 );
 
 -- 4. Players and other teams never see file names.

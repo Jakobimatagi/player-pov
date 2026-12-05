@@ -67,18 +67,14 @@ const PLANS: readonly Plan[] = [
       'Everything in Starter',
       'Homework and rep tracking',
       'Scout packs, depth chart, activity',
-      '10 GB of game film',
+      'Chart game film from Hudl exports',
     ],
   },
   {
     name: 'Program',
     price: '$899',
     note: 'Up to 4 teams in one program',
-    rows: [
-      'Everything in Team, for 4 teams',
-      '10 GB of film per team',
-      'Setup call with your staff',
-    ],
+    rows: ['Everything in Team, for 4 teams', 'Setup call with your staff'],
   },
 ]
 
@@ -274,7 +270,7 @@ export function LandingPage() {
             </div>
             <p className="mt-4 text-sm text-muted-foreground">
               {CHECKOUT_ENABLED
-                ? 'Need more film? Add 50 GB for $49 a year.'
+                ? 'Your game film stays on your computer. Nothing to upload, no storage to buy.'
                 : 'Paid plans open soon. Start free today; everything you build carries over when you upgrade.'}
             </p>
           </div>

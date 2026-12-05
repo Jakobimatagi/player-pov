@@ -63,9 +63,9 @@ set local role authenticated;
 
 select pg_temp.login('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa11');
 select results_eq(
-  $$select plan, coaches, players, plays, film_used, film_quota
+  $$select plan, coaches, players, plays
     from public.team_billing('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbb01')$$,
-  $$values ('team'::text, 2, 1, 2, 0::bigint, 10737418240::bigint)$$,
+  $$values ('team'::text, 2, 1, 2)$$,
   'the head coach sees the plan and usage, counting only live plays'
 );
 select results_eq(

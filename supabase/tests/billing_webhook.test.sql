@@ -1,5 +1,5 @@
 begin;
-select plan(19);
+select plan(16);
 set local search_path = public, extensions, auth;
 
 -- Team A: 11 head coach, no billing account yet.
@@ -34,14 +34,14 @@ $$;
 grant execute on function pg_temp.login(text) to authenticated;
 
 -- One webhook call for team A's account, with the event time as an offset in minutes.
-create function pg_temp.apply(event text, minutes int, status text, blocks int default 0,
+create function pg_temp.apply(event text, minutes int, status text,
                               account uuid default null, sub text default 'sub_1')
 returns text
 language sql
 as $$
   select public.billing_apply_subscription(
     event, 'customer.subscription.updated', '2026-11-01 12:00+00'::timestamptz + make_interval(mins => minutes),
-    account, 'cus_1', sub, 'team', status, '2027-11-01 12:00+00', blocks
+    account, 'cus_1', sub, 'team', status, '2027-11-01 12:00+00'
   )
 $$;
 
@@ -70,16 +70,14 @@ select is(
 
 -- 2. Events.
 select is(
-  pg_temp.apply('evt_0', 0, 'active', 0, 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeee99', 'sub_other'),
+  pg_temp.apply('evt_0', 0, 'active', 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeee99', 'sub_other'),
   'unknown_account',
   'an event for an account we do not know is recorded and skipped'
 );
 
-select is(pg_temp.apply('evt_1', 10, 'active', 0, current_setting('test.account')::uuid), 'applied',
+select is(pg_temp.apply('evt_1', 10, 'active', current_setting('test.account')::uuid), 'applied',
           'a new subscription is applied');
 select is(app.plan_of('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbb01'), 'team', 'the team is on Team');
-select is((select film_quota_bytes from public.teams where id = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbb01'),
-          10737418240::bigint, 'Team gets 10 GiB of film');
 select is((select stripe_customer_id from public.billing_accounts where id = current_setting('test.account')::uuid), 'cus_1', 'the Stripe customer is stored');
 
 select is(pg_temp.apply('evt_1', 10, 'canceled'), 'duplicate', 'a repeated event id is a no-op');
@@ -94,16 +92,12 @@ select pg_temp.apply('evt_3', 30, 'past_due');
 select is((select past_due_since from public.billing_accounts where id = current_setting('test.account')::uuid), '2026-11-01 12:20+00'::timestamptz,
           'a later past_due event keeps the first time');
 
-select pg_temp.apply('evt_4', 40, 'active', 2);
+select pg_temp.apply('evt_4', 40, 'active');
 select is((select past_due_since from public.billing_accounts where id = current_setting('test.account')::uuid), null::timestamptz,
           'paying again clears the grace clock');
-select is((select film_quota_bytes from public.teams where id = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbb01'),
-          (10737418240 + 2 * 53687091200)::bigint, 'two film add-ons add 100 GiB');
 
-select pg_temp.apply('evt_5', 50, 'canceled', 2);
+select pg_temp.apply('evt_5', 50, 'canceled');
 select is(app.plan_of('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbb01'), 'starter', 'a canceled plan drops to Starter');
-select is((select film_quota_bytes from public.teams where id = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbb01'),
-          0::bigint, 'Starter gets no new film');
 
 -- 3. Clients cannot call either.
 set local role authenticated;
@@ -114,7 +108,7 @@ select throws_ok(
   'the head coach cannot create billing accounts directly'
 );
 select throws_ok(
-  $$select pg_temp.apply('evt_9', 90, 'active', 0, current_setting('test.account')::uuid)$$,
+  $$select pg_temp.apply('evt_9', 90, 'active', current_setting('test.account')::uuid)$$,
   '42501', null,
   'the head coach cannot apply a subscription'
 );
