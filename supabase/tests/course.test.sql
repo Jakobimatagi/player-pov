@@ -89,7 +89,11 @@ select results_eq(
   $$values ('free text'::text)$$,
   'signed out: the free lesson text only'
 );
-select is(public.course_access(), false, 'signed out: no access');
+select throws_ok(
+  $$select public.course_access()$$,
+  '42501', null,
+  'signed out: course_access is for signed-in users'
+);
 reset role;
 
 -- Never bought it.

@@ -47,9 +47,10 @@ as $$
   )
 $$;
 
--- Anon may call it (it returns false) because the lesson-body policy runs it for anon too.
+-- Not for anon: no security definer function is (supabase/tests/anon_rpc.test.sql). The
+-- lesson-body policy that calls it applies to signed-in users only.
 revoke all on function app.has_course() from public;
-grant execute on function app.has_course() to anon, authenticated, service_role;
+grant execute on function app.has_course() to authenticated, service_role;
 
 -- 2. The outline.
 create table public.course_lessons (
@@ -82,7 +83,7 @@ create table public.course_progress (
   primary key (user_id, slug)
 );
 
--- 5. Access.
+-- 5. Access. Signed-in users only; the app answers false without calling it when signed out.
 create function public.course_access()
 returns boolean
 language sql
@@ -94,7 +95,7 @@ as $$
 $$;
 
 revoke all on function public.course_access() from public;
-grant execute on function public.course_access() to anon, authenticated, service_role;
+grant execute on function public.course_access() to authenticated, service_role;
 
 -- 6. Webhook writes.
 create function public.course_apply_purchase(
@@ -180,15 +181,18 @@ create policy course_lessons_read on public.course_lessons
   for select to anon, authenticated
   using (true);
 
-create policy course_lesson_bodies_read on public.course_lesson_bodies
+create policy course_lesson_bodies_free_read on public.course_lesson_bodies
   for select to anon, authenticated
   using (
     exists (
       select 1 from public.course_lessons l
       where l.slug = course_lesson_bodies.slug and l.free
     )
-    or (select app.has_course())
   );
+
+create policy course_lesson_bodies_buyer_read on public.course_lesson_bodies
+  for select to authenticated
+  using ((select app.has_course()));
 
 create policy course_progress_own_read on public.course_progress
   for select to authenticated

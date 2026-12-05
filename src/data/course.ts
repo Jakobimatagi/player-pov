@@ -41,7 +41,10 @@ export async function listLessons(): Promise<CourseLesson[]> {
 
 /** True when the caller has bought the course. False when signed out. */
 export async function getCourseAccess(): Promise<boolean> {
-  const { data, error } = await client().rpc('course_access')
+  const db = client()
+  const { data: auth } = await db.auth.getSession()
+  if (auth.session == null) return false
+  const { data, error } = await db.rpc('course_access')
   if (error) throw new Error(error.message)
   return data === true
 }
