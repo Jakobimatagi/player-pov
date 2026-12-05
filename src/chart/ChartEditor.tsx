@@ -45,6 +45,7 @@ export function ChartEditor({
   templates,
   folders,
   onCharted,
+  onSaved,
   tracked = null,
   clipTime,
   onSeek,
@@ -57,6 +58,8 @@ export function ChartEditor({
   folders: readonly Folder[]
   /** The clip now links this play. */
   onCharted: (playId: string) => void
+  /** A save went through (new play or new version). */
+  onSaved?: () => void
   /** A play the tracker drew from the clip; loading it replaces what is on the canvas. */
   tracked?: TrackedPlay | null
   /** The clip's playhead, so "Next weak point" starts from where the coach is watching. */
@@ -232,6 +235,7 @@ export function ChartEditor({
       return
     }
     if (demo || teamId == null) {
+      onSaved?.()
       setNotice('Example mode: the play compiles. Connect a backend and sign in to save it.')
       return
     }
@@ -262,6 +266,7 @@ export function ChartEditor({
         onCharted(saved.playId)
       }
       setTrackedUnsaved(false)
+      onSaved?.()
       setNotice(first ? 'Saved as a draft and linked to this clip.' : 'Saved a new version.')
     } catch (err) {
       setError(

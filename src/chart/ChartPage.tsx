@@ -35,6 +35,7 @@ import { ClipPlayer, type ClipControls, type ClipMedia } from './ClipPlayer'
 import type { FormationTemplate } from '../diagram/templates'
 import type { TrackedPlay } from '../vision/toSource'
 import { useClipTracking } from './TrackPanel'
+import { readTapLog, recordTaps, tapStats, type TapStats } from './tapLog'
 import { EXAMPLE_GAME, openedExport, rememberExport } from './exportSession'
 
 const SELECT =
@@ -77,6 +78,7 @@ export function ChartPage() {
   const [folders, setFolders] = useState<Folder[]>([])
   const [snapBusy, setSnapBusy] = useState(false)
   const [snapError, setSnapError] = useState<string | null>(null)
+  const [taps, setTaps] = useState<TapStats>(() => tapStats(readTapLog()))
 
   useEffect(() => {
     startAuth()
@@ -266,6 +268,16 @@ export function ChartPage() {
               {shown.length} of {clips.length} plays · {clips.filter((c) => c.playId).length}{' '}
               charted
             </p>
+            {taps.hand.plays + taps.tracked.plays > 0 ? (
+              <p className="text-xs text-muted-foreground tabular-nums" data-testid="tap-stats">
+                Taps per play (median):{' '}
+                {taps.hand.median != null ? `by hand ${taps.hand.median} (${taps.hand.plays})` : ''}
+                {taps.hand.median != null && taps.tracked.median != null ? ' · ' : ''}
+                {taps.tracked.median != null
+                  ? `tracked ${taps.tracked.median} (${taps.tracked.plays})`
+                  : ''}
+              </p>
+            ) : null}
             <ul className="grid max-h-56 gap-1 overflow-y-auto pr-1 lg:max-h-[calc(100svh-16rem)]">
               {shown.map((c) => {
                 const active = c.id === clip?.id
@@ -380,6 +392,7 @@ export function ChartPage() {
               templates={templates.templates}
               folders={folders}
               onCharted={(playId) => updateClip(clip.id, { playId })}
+              onTapsRecorded={() => setTaps(tapStats(readTapLog()))}
             />
           )}
         </div>
@@ -404,6 +417,7 @@ function ClipWorkspace({
   templates,
   folders,
   onCharted,
+  onTapsRecorded,
 }: {
   clip: ChartClip
   /** The local file per angle, or null until the export is opened. */
@@ -417,8 +431,14 @@ function ClipWorkspace({
   templates: readonly FormationTemplate[]
   folders: readonly Folder[]
   onCharted: (playId: string) => void
+  onTapsRecorded: () => void
 }) {
   const controls = useRef<ClipControls | null>(null)
+  // Every press while charting this clip, for the taps-per-play measure (#106).
+  const taps = useRef(0)
+  const count = () => {
+    taps.current += 1
+  }
   const [media, setMedia] = useState<ClipMedia | null>(null)
   const [time, setTime] = useState(0)
   const [tracked, setTracked] = useState<TrackedPlay | null>(null)
@@ -431,11 +451,12 @@ function ClipWorkspace({
     demo,
     templates,
     onTracked: setTracked,
+    onSnap: (ms) => onSnap(ms),
   })
 
   return (
     <>
-      <section aria-label="Clip" className="grid min-w-0 gap-3">
+      <section aria-label="Clip" className="grid min-w-0 gap-3" onPointerDownCapture={count}>
         {files == null ? (
           dropzone
         ) : (
@@ -468,7 +489,7 @@ function ClipWorkspace({
         )}
       </section>
 
-      <section aria-label="Chart" className="min-w-0">
+      <section aria-label="Chart" className="min-w-0" onPointerDownCapture={count}>
         <ChartEditor
           clip={clip}
           teamId={teamId}
@@ -479,6 +500,11 @@ function ClipWorkspace({
           tracked={tracked}
           clipTime={time}
           onSeek={(t) => controls.current?.seek(t)}
+          onSaved={() => {
+            recordTaps({ clipId: clip.id, mode: tracked ? 'tracked' : 'hand', taps: taps.current })
+            taps.current = 0
+            onTapsRecorded()
+          }}
         />
       </section>
     </>

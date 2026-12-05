@@ -266,3 +266,13 @@ The coach opens **Chart from film** and drops the export zip or its folder (or u
 3. **Track play** finds players in each frame from the snap, follows them and loads the play into the editor with weak waypoints ringed. **Next weak point** selects the next one and moves the clip to that moment; moving a flagged point clears its flag. The dots on the clip follow each player as the clip plays.
 4. **Save play** saves it like a hand-drawn chart. The tracks and the snap spot are saved to `clip_tracks` (at most 64 KB); opening the clip again shows **Tracked before** with **Load the tracked play**.
 5. Switching to another angle hides the overlay and says which angle was calibrated. The network tab shows no request carrying video bytes.
+
+## Scenario 13 — Less tapping (#106)
+
+**Where:** `src/vision/autoSnap.ts`, `src/vision/lineSnap.ts`, `src/vision/formationGuess.ts`, `src/chart/tapLog.ts`, wired in `src/chart/TrackPanel.tsx`; tests in `tests/less-tapping.test.ts`.
+
+1. **Find the snap** detects players in the clip's first 4 seconds and sets the snap at the frame most of them start moving (camera pans are taken out). It says when it isn't sure, and asks for a manual snap when it finds none.
+2. **Track this play** on a clip after the first on the same angle proposes the calibration from the last one: every yard line × hash crossing in view is found on the paint and the grid is drawn. **Use it** takes it; **← 5 yd / 5 yd →** fixes a grid that landed one line off (lines repeat every 5 yards, so a pan of more than about 2½ yards between clips can do that); **Tap it myself** falls back to four taps.
+3. Each of those four taps snaps onto the painted crossing under it.
+4. After the ball is tapped, the players at the snap are matched against the team's formations, the presets and the library. The best match lines up the 22 (with a note when the breakdown's OFF FORM disagrees) and every dot with a player close by is put on him; only the rest need dragging.
+5. Every press on the clip, its panel and the editor counts as a tap. Saving the play records them on this computer, and the sidebar shows the median per play, by hand and tracked: the before and after for #106.

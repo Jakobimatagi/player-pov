@@ -17,8 +17,12 @@ export interface ClipMedia {
 /** Lets the page drive the player (seek to a weak point, read the time at the snap). */
 export interface ClipControls {
   seek: (seconds: number) => void
+  /** Seek and resolve once that frame is showing (or after a second, whichever is first). */
+  seekTo: (seconds: number) => Promise<void>
   pause: () => void
   currentTime: () => number
+  /** The picture on screen now, at the video's own size, or null if it can't be read. */
+  grabFrame: () => ImageData | null
 }
 
 const isTyping = (target: EventTarget | null) =>
@@ -146,8 +150,34 @@ export function ClipPlayer({
         video.current?.pause()
         seek(seconds)
       },
+      seekTo: (seconds) =>
+        new Promise<void>((resolve) => {
+          const v = video.current
+          if (v == null) return resolve()
+          v.pause()
+          if (Math.abs(v.currentTime - seconds) < 1e-3 && v.readyState >= 2) return resolve()
+          const done = () => {
+            v.removeEventListener('seeked', done)
+            clearTimeout(timer)
+            resolve()
+          }
+          const timer = setTimeout(done, 1000)
+          v.addEventListener('seeked', done)
+          seek(seconds)
+        }),
       pause: () => video.current?.pause(),
       currentTime: () => video.current?.currentTime ?? 0,
+      grabFrame: () => {
+        const v = video.current
+        if (v == null || v.videoWidth === 0) return null
+        const canvas = document.createElement('canvas')
+        canvas.width = v.videoWidth
+        canvas.height = v.videoHeight
+        const ctx = canvas.getContext('2d', { willReadFrequently: true })
+        if (ctx == null) return null
+        ctx.drawImage(v, 0, 0)
+        return ctx.getImageData(0, 0, canvas.width, canvas.height)
+      },
     }
     return () => {
       controls.current = null
