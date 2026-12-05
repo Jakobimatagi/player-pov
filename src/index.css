@@ -103,6 +103,9 @@
   --editor-line: rgb(255 255 255 / 55%);
   --editor-scrimmage: #4aa3ff;
   --editor-select: #ffd84a;
+  /* Tracked waypoints to check: low confidence, and the player lost (issue #103). */
+  --editor-weak: #ff9a3c;
+  --editor-lost: #ff4f7a;
   /* SVG play sheet board (src/playsheet/playsheet.css); also uses the --editor-* field colours.
      Their side is a dashed salmon, kept apart from our chalk-white routes. */
   --board-ball: #8a4b22;

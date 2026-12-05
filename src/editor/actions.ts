@@ -1,5 +1,12 @@
 import { alignOrigins } from '../play/compileSource'
 import type { Leg, LookPlayer, LookSource, PlaySource, SourcePlayer } from '../play/sourceTypes'
+import {
+  confidenceForgetSide,
+  confidenceInserted,
+  confidenceRemoved,
+  confidenceReviewed,
+  type TrackConfidence,
+} from './confidence'
 import { FORMATIONS } from './formations'
 import {
   createEditorState,
@@ -37,6 +44,8 @@ export type EditorAction =
       baseVersion: number | null
       lookId: string | null
       lookBaseVersion: number | null
+      /** Tracker confidence per waypoint, when the play was seeded from a clip. */
+      confidence?: TrackConfidence | null
     }
   | { type: 'rename'; name: string }
   | { type: 'select'; target: PlayerRef | LegRef | null }
@@ -85,7 +94,20 @@ function snapPoint(p: Point, snap: Snap): Point {
 }
 
 function snapshot(s: EditorState): EditorSnapshot {
-  return { source: s.source, look: s.look, name: s.name }
+  return { source: s.source, look: s.look, name: s.name, confidence: s.confidence }
+}
+
+/**
+ * After an edit changed the chart, keep the tracker confidence lined up with the legs. It
+ * rides on the same undo entry as the edit, which already snapshotted the old confidence.
+ */
+function withConfidence(
+  prev: EditorState,
+  next: EditorState,
+  fn: (conf: TrackConfidence | null) => TrackConfidence | null,
+): EditorState {
+  if (next === prev || next.confidence == null) return next
+  return { ...next, confidence: fn(next.confidence) }
 }
 
 function pushCapped(stack: EditorSnapshot[], item: EditorSnapshot): EditorSnapshot[] {
@@ -364,19 +386,31 @@ export function editorReducer(s: EditorState, a: EditorAction): EditorState {
     case 'setSnap':
       return a.snap === s.snap ? s : { ...s, snap: a.snap }
     case 'moveAlign':
-      return moveAlign(s, a.ref, { dx: a.dx, dy: a.dy })
-    case 'addLeg':
-      return addLeg(s, a.ref, a.to, a.at)
+      return withConfidence(s, moveAlign(s, a.ref, { dx: a.dx, dy: a.dy }), (c) =>
+        confidenceReviewed(c, a.ref, 0),
+      )
+    case 'addLeg': {
+      const at = a.at ?? findPlayer(s, a.ref)?.legs.length ?? 0
+      return withConfidence(s, addLeg(s, a.ref, a.to, a.at), (c) =>
+        confidenceInserted(c, a.ref, at + 1),
+      )
+    }
     case 'moveLeg':
-      return moveLeg(s, a.ref, a.to)
+      return withConfidence(s, moveLeg(s, a.ref, a.to), (c) =>
+        confidenceReviewed(c, a.ref, a.ref.leg + 1),
+      )
     case 'setLeg':
       return setLeg(s, a.ref, a.patch)
     case 'removeLeg':
-      return removeLeg(s, a.ref)
+      return withConfidence(s, removeLeg(s, a.ref), (c) =>
+        confidenceRemoved(c, a.ref, a.ref.leg + 1),
+      )
     case 'setPlayer':
       return setPlayer(s, a.ref, a.patch)
     case 'applyFormation':
-      return applyFormation(s, a.side, a.preset)
+      return withConfidence(s, applyFormation(s, a.side, a.preset), (c) =>
+        confidenceForgetSide(c, a.side),
+      )
     case 'setBall':
       return a.ball === s.source.ball ? s : commit(s, { source: { ...s.source, ball: a.ball } })
     case 'compiled':
@@ -419,7 +453,11 @@ export function editorReducer(s: EditorState, a: EditorAction): EditorState {
       if (!s.dragging) return s
       const top = s.past[s.past.length - 1]
       const unchanged =
-        top != null && top.source === s.source && top.look === s.look && top.name === s.name
+        top != null &&
+        top.source === s.source &&
+        top.look === s.look &&
+        top.name === s.name &&
+        top.confidence === s.confidence
       // A drag that moved nothing leaves no undo entry.
       return { ...s, dragging: false, past: unchanged ? s.past.slice(0, -1) : s.past }
     }
