@@ -12,12 +12,12 @@ export const PAID_PLANS: readonly { id: PaidPlan; price: string; blurb: string }
     id: 'team',
     price: '$499 / year',
     blurb:
-      'Unlimited coaches, players and plays. Homework, scout packs, depth chart and 10 GB of film.',
+      'Unlimited coaches, players and plays. Homework, scout packs and depth chart. Charting plays from your Hudl film is coming this season.',
   },
   {
     id: 'program',
     price: '$899 / year',
-    blurb: 'Everything in Team for up to 4 teams, 10 GB of film each, and a setup call.',
+    blurb: 'Everything in Team, Hudl charting too, for up to 4 teams, and a setup call.',
   },
 ]
 
@@ -67,7 +67,7 @@ export function statusLine(b: TeamBilling): { tone: StatusTone; text: string } |
     case 'incomplete_expired':
       return {
         tone: 'muted',
-        text: 'Your paid plan has ended. Your plays and film are still here.',
+        text: 'Your paid plan has ended. Your plays are still here.',
       }
     case 'incomplete':
       return { tone: 'warn', text: 'Checkout was not finished.' }

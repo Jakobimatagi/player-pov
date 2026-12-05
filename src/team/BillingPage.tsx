@@ -12,7 +12,6 @@ import {
   type TeamBilling,
 } from '../data/billing'
 import { supabase } from '../data/supabase'
-import { formatBytes } from '../film/uploadPlan'
 import {
   CHECKOUT_ENABLED,
   DEMO_BILLING,
@@ -184,7 +183,6 @@ function BillingBody({
 }) {
   const line = statusLine(billing)
   const running = hasRunningPlan(billing)
-  const filmMax = billing.filmQuota
   return (
     <>
       <section aria-labelledby="plan-name" className="grid gap-4 rounded-xl border bg-card p-5">
@@ -211,14 +209,6 @@ function BillingBody({
           <Usage label="Coaches" used={billing.usage.coaches} max={billing.limits.coaches} />
           <Usage label="Players" used={billing.usage.players} max={billing.limits.players} />
           <Usage label="Plays" used={billing.usage.plays} max={billing.limits.plays} />
-          <Usage
-            label="Game film"
-            used={billing.usage.filmUsed}
-            max={filmMax}
-            format={(used, max) =>
-              max === 0 ? 'Not included' : `${formatBytes(used)} of ${formatBytes(max ?? 0)}`
-            }
-          />
         </dl>
       </section>
 

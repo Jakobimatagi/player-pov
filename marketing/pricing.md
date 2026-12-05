@@ -147,12 +147,14 @@ Paid setup ($45 a month hosting) for a 3-month season, at about 20 GB of film pe
 
 > **Status: prices confirmed 2026-11-22, set up in the Stripe sandbox and in live mode.** Checkout stays off, so the app does not charge anyone yet (issue #63). Full reasoning in [plans.md](plans.md).
 
-| Plan        | Price       | Billing      | Who it's for                 | Film storage     | Stripe lookup key  |
-| ----------- | ----------- | ------------ | ---------------------------- | ---------------- | ------------------ |
-| Starter     | Free        | None         | A coach trying it out        | None             | None (no checkout) |
-| Team        | $499 / year | Card, yearly | One team                     | 10 GB            | `team_yearly`      |
-| Program     | $899 / year | Card, yearly | Up to 4 teams in one program | 10 GB per team   | `program_yearly`   |
-| Film add-on | $49 / year  | Card, yearly | Any paid team                | +50 GB per block | `film_50gb_yearly` |
+| Plan        | Price       | Billing      | Who it's for                 | Includes                                | Stripe lookup key  |
+| ----------- | ----------- | ------------ | ---------------------------- | --------------------------------------- | ------------------ |
+| Starter     | Free        | None         | A coach trying it out        | 1 coach, 25 players, 15 plays           | None (no checkout) |
+| Team        | $499 / year | Card, yearly | One team                     | Everything, plus Hudl charting (soon)   | `team_yearly`      |
+| Program     | $899 / year | Card, yearly | Up to 4 teams in one program | Team for every level, plus a setup call | `program_yearly`   |
+| Film add-on | Not sold    | None         | Nobody                       | Retired with film storage (#97, #105)   | `film_50gb_yearly` |
+
+Scheme HQ no longer sells film storage (#105): coaches chart from their Hudl export on their own computer and the video is never uploaded. The `film_50gb_yearly` price and the "Extra film (50 GB)" products below still exist in Stripe and nothing in the app or on the site offers them. Whether to archive them is a decision for the live Stripe setup; this change did not touch Stripe.
 
 ### Stripe setup
 

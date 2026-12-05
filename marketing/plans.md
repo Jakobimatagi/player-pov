@@ -4,7 +4,7 @@ Recommended plans and prices for Scheme HQ, based on what the app costs to run (
 
 > **Status: recommendation, not live.** There is no billing in the app yet. Prices are in US dollars per year.
 
-![Scheme HQ plans](plans.png)
+> `plans.png` predates #105 and still shows film storage and the film add-on. It is no longer linked here; regenerate it before using it anywhere.
 
 ---
 
@@ -22,10 +22,8 @@ Recommended plans and prices for Scheme HQ, based on what the app costs to run (
 | **Homework and rep tracking**           | —                     | ✓                               | ✓                                                                     |
 | **Scout packs (weekly opponent looks)** | —                     | ✓                               | ✓                                                                     |
 | **Depth chart and activity**            | —                     | ✓                               | ✓                                                                     |
-| **Game film storage**                   | —                     | 10 GB                           | 10 GB per team (up to 40 GB)                                          |
+| **Chart plays from your Hudl film**     | —                     | ✓ (coming this season)          | ✓ every team (coming this season)                                     |
 | **Support**                             | Email                 | Email                           | Email, setup call                                                     |
-
-**Add-on: Extra film, $49 / year per 50 GB.**
 
 **Founding coach offer: 50% off for life for the first 10 teams** ($249 a year for Team, $449 for Program), in return for feedback and a quote we can use.
 
@@ -35,33 +33,32 @@ Recommended plans and prices for Scheme HQ, based on what the app costs to run (
 
 ### 1. Below what coaches already pay
 
-| Tool                      | What it does                                                    | Price                                    |
-| ------------------------- | --------------------------------------------------------------- | ---------------------------------------- |
-| FirstDown PlayBook        | Digital playbook, unlimited users                               | $750 / year per team                     |
-| Hudl (high school)        | Film and analysis                                               | $900–3,300 / year per team               |
-| Hudl Assist (high school) | Film breakdown done for you                                     | $1,500–4,000 / year per program          |
-| Football Play Card        | Play cards and playbook                                         | $36–180 / year per coach, teams by quote |
-| **Scheme HQ Team**        | **3D helmet-cam replay, playbook, homework, scout packs, film** | **$499 / year**                          |
+| Tool                      | What it does                                                                       | Price                                    |
+| ------------------------- | ---------------------------------------------------------------------------------- | ---------------------------------------- |
+| FirstDown PlayBook        | Digital playbook, unlimited users                                                  | $750 / year per team                     |
+| Hudl (high school)        | Film and analysis                                                                  | $900–3,300 / year per team               |
+| Hudl Assist (high school) | Film breakdown done for you                                                        | $1,500–4,000 / year per program          |
+| Football Play Card        | Play cards and playbook                                                            | $36–180 / year per coach, teams by quote |
+| **Scheme HQ Team**        | **3D helmet-cam replay, playbook, homework, scout packs, charting from Hudl film** | **$499 / year**                          |
 
-- Team at $499 is about a third less than FirstDown's $750, and it adds 3D replay and film that FirstDown doesn't have.
-- We are not trying to replace Hudl's film breakdown. Scheme HQ sits next to Hudl as the tool players use to learn their assignments.
+- Team at $499 is about a third less than FirstDown's $750, and it adds 3D replay and charting from Hudl film that FirstDown doesn't have.
+- We are not trying to replace Hudl. Coaches keep Hudl for film; Scheme HQ turns that film into plays players learn in 3D. We don't store the video, so we don't compete on film storage.
 - $499 is low enough that a head coach can often pay from a booster or team budget without a long approval.
 
 ### 2. Strong margin over our costs
 
-|                                                        | Team                    | Program           |
-| ------------------------------------------------------ | ----------------------- | ----------------- |
-| Price                                                  | $499                    | $899              |
-| Card processing (Stripe, 2.9% + $0.30)                 | −$14.77                 | −$26.37           |
-| Film storage, a heavy year (about 20 GB kept all year) | −$1.80                  | −$12.60 (4 teams) |
-| Email and function calls                               | $0 (inside free limits) | $0                |
-| **Kept per customer, before fixed hosting**            | **$482**                | **$860**          |
+|                                             | Team                    | Program  |
+| ------------------------------------------- | ----------------------- | -------- |
+| Price                                       | $499                    | $899     |
+| Card processing (Stripe, 2.9% + $0.30)      | −$14.77                 | −$26.37  |
+| Email and function calls                    | $0 (inside free limits) | $0       |
+| **Kept per customer, before fixed hosting** | **$484**                | **$873** |
 
 The fixed costs are about $560 a year: $540 for paid hosting (Supabase Pro + Vercel Pro) plus a domain.
 
 - **2 Team customers** (or 1 Program) cover all fixed costs for the year.
-- **10 Team customers:** about $4,800 kept, minus about $560 fixed, leaves **about $4,250 a year**.
-- **25 Team customers:** about $12,050 kept, minus about $560 fixed, leaves **about $11,500 a year**. Hosting stays the same until well past this.
+- **10 Team customers:** about $4,840 kept, minus about $560 fixed, leaves **about $4,280 a year**.
+- **25 Team customers:** about $12,100 kept, minus about $560 fixed, leaves **about $11,550 a year**. Hosting stays the same until well past this.
 
 Stripe isn't connected yet. Its fee is the only cost that grows with every sale.
 
@@ -71,10 +68,12 @@ Stripe isn't connected yet. Its fee is the only cost that grows with every sale.
 - **Program pricing** lets a head coach buy once for every level, the way Hudl sells.
 - **Starter stays free and small** so a coach can try the 3D replay with a few plays before asking anyone for money. It costs us almost nothing: no film and a small database.
 
-### 4. Film is priced well above its cost
+### 4. No film storage to pay for
 
-- 50 GB of film costs us about $9 a year on Cloudflare R2. The add-on is $49.
-- Each paid team gets 10 GB, which matches the app's default limit per team, so no setting needs changing.
+- The coach drops a Hudl export into the browser and charts each play on their own computer. The video is never uploaded, so film costs us nothing per GB.
+- We save only what the coach charts: the game and clip details, tracks and the drawn play. That is a few small database rows per play.
+- So there is no film allowance and no film add-on to sell. Charting from Hudl film is a Team and Program feature (the `film` flag in `public.plans`).
+- Charting from a Hudl export is not shipped yet (#98, #99). Until it is, the app and these pages call it "coming this season".
 
 ---
 
@@ -100,6 +99,7 @@ Competitor prices were checked November 2026 and come from vendor pages and post
 
 ## Change log
 
-| Date       | Change                                                    |
-| ---------- | --------------------------------------------------------- |
-| 2026-11-22 | Created with recommended Starter, Team and Program plans. |
+| Date       | Change                                                                                                                           |
+| ---------- | -------------------------------------------------------------------------------------------------------------------------------- |
+| 2026-12-04 | Dropped film storage and the film add-on; added charting from Hudl film to Team and Program (#105). Margins redone without film. |
+| 2026-11-22 | Created with recommended Starter, Team and Program plans.                                                                        |
