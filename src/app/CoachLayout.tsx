@@ -7,6 +7,7 @@ import {
   ArrowLeft,
   BookOpen,
   FileVideo,
+  GraduationCap,
   House,
   ListOrdered,
   PenLine,
@@ -72,7 +73,10 @@ function coachSections(): NavSection[] {
   ]
   sections.push({
     label: 'Tools',
-    items: [{ to: '/diagram', label: 'Draw a play', icon: PenLine }],
+    items: [
+      { to: '/diagram', label: 'Draw a play', icon: PenLine },
+      { to: '/learn', label: 'Football IQ course', icon: GraduationCap },
+    ],
   })
   return sections
 }

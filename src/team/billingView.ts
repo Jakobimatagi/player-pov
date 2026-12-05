@@ -12,7 +12,7 @@ export const PAID_PLANS: readonly { id: PaidPlan; price: string; blurb: string }
     id: 'team',
     price: '$499 / year',
     blurb:
-      'Unlimited coaches, players and plays. Homework, scout packs and depth chart. Charting plays from your Hudl film is coming this season.',
+      'Unlimited coaches, players and plays. Homework, scout packs and depth chart. The Football IQ course for every player. Charting plays from your Hudl film is coming this season.',
   },
   {
     id: 'program',
