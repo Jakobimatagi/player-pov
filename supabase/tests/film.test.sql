@@ -1,5 +1,5 @@
 begin;
-select plan(46);
+select plan(38);
 set local search_path = public, extensions, auth;
 
 -- Team A: 11 head coach, 12 offensive coordinator, 15 defensive coordinator, 13 a QB with
@@ -34,7 +34,7 @@ as $$
 $$;
 grant execute on function pg_temp.login(text) to authenticated;
 
--- The transcode worker: no signed-in user.
+-- The service role: no signed-in user.
 create function pg_temp.worker()
 returns void
 language sql
@@ -99,47 +99,47 @@ insert into public.assignments (team_id, playbook_id, assignee_user, created_by)
   ('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbb01', 'dddddddd-dddd-4ddd-8ddd-dddddddddd02',
    'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa13', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa11');
 
--- Team B film, made by the worker so the cross-team checks have something to point at.
+
+-- Team B film, made by the service role so the cross-team checks have something to point at.
 select pg_temp.worker();
-insert into public.film (id, team_id, title, size_bytes)
-values ('ffffffff-ffff-4fff-8fff-ffffffffff09', 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbb02', 'B game', 1000);
+insert into public.film (id, team_id, title)
+values ('ffffffff-ffff-4fff-8fff-ffffffffff09', 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbb02', 'B game');
 
 set local role authenticated;
 
--- 1. Upload.
+-- 1. Adding a game. Film is no longer stored (20261216000000): a game comes from an export.
 select pg_temp.login('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa11');
 select lives_ok(
-  $$insert into public.film (team_id, folder_id, title, opponent, game_date, size_bytes, created_by)
+  $$insert into public.film (team_id, folder_id, title, opponent, game_date, source, created_by)
     values ('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbb01', 'dddddddd-dddd-4ddd-8ddd-dddddddddd01',
-            'Lincoln at Central', 'Lincoln High', '2026-11-20', 4000000000,
+            'Lincoln at Central', 'Lincoln High', '2026-11-20', 'hudl_export',
             'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa11')$$,
-  'head coach adds film to the week folder'
+  'head coach adds a game to the week folder'
 );
 select set_config('test.film', (select id::text from public.film where title = 'Lincoln at Central'), true);
 select results_eq(
-  $$select status, storage_key, proxy_key from public.film where id = current_setting('test.film')::uuid$$,
-  $$values ('uploading'::text,
-            'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbb01/' || current_setting('test.film') || '/original',
-            null::text)$$,
-  'new film is uploading, with a key the database chose'
+  $$select status, source, duration_ms, created_by from public.film
+    where id = current_setting('test.film')::uuid$$,
+  $$values ('charting'::text, 'hudl_export'::text, null::int, 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa11'::uuid)$$,
+  'a new game is charting, from an export, with no length'
 );
 select throws_ok(
-  $$insert into public.film (team_id, title, size_bytes, created_by)
-    values ('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbb01', 'Too big', 21474836481,
+  $$insert into public.film (team_id, title, source, created_by)
+    values ('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbb01', 'Upload', 'upload',
             'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa11')$$,
   '23514', null,
-  'one file is at most 20 GiB'
+  'film can no longer be uploaded'
 );
 select throws_ok(
-  $$insert into public.film (team_id, folder_id, title, size_bytes, created_by)
-    values ('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbb02', 'dddddddd-dddd-4ddd-8ddd-dddddddddd09', 'Theirs', 1000,
+  $$insert into public.film (team_id, folder_id, title, created_by)
+    values ('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbb02', 'dddddddd-dddd-4ddd-8ddd-dddddddddd09', 'Theirs',
             'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa11')$$,
   '42501', null,
   'a coach cannot add film to another team'
 );
 select throws_ok(
-  $$insert into public.film (team_id, folder_id, title, size_bytes, created_by)
-    values ('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbb01', 'dddddddd-dddd-4ddd-8ddd-dddddddddd09', 'Wrong folder', 1000,
+  $$insert into public.film (team_id, folder_id, title, created_by)
+    values ('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbb01', 'dddddddd-dddd-4ddd-8ddd-dddddddddd09', 'Wrong folder',
             'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa11')$$,
   '23514', null,
   'film cannot be filed in another team''s folder'
@@ -147,8 +147,8 @@ select throws_ok(
 
 select pg_temp.login('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa12');
 select throws_ok(
-  $$insert into public.film (team_id, folder_id, title, size_bytes, created_by)
-    values ('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbb01', 'dddddddd-dddd-4ddd-8ddd-dddddddddd01', 'OC film', 1000,
+  $$insert into public.film (team_id, folder_id, title, created_by)
+    values ('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbb01', 'dddddddd-dddd-4ddd-8ddd-dddddddddd01', 'OC film',
             'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa12')$$,
   '42501', null,
   'the OC cannot add film to a defense folder'
@@ -165,81 +165,35 @@ select is(
   'the OC cannot rename film in a defense folder'
 );
 
--- 2. Team quota.
+-- 2. Status: charting or done, set by the coach. The length is the service role's.
 select pg_temp.login('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa11');
-reset role;
-update public.teams set film_quota_bytes = 5000000000 where id = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbb01';
-set local role authenticated;
-select throws_ok(
-  $$insert into public.film (team_id, title, size_bytes, created_by)
-    values ('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbb01', 'Over quota', 2000000000,
-            'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa11')$$,
-  '53400', null,
-  'a film that would pass the team quota is refused'
+select lives_ok(
+  $$update public.film set status = 'done' where id = current_setting('test.film')::uuid$$,
+  'the head coach marks the game done'
 );
 select lives_ok(
-  $$insert into public.film (team_id, title, size_bytes, created_by)
-    values ('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbb01', 'Under quota', 1000000000,
-            'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa11')$$,
-  'a film that fits the quota is accepted'
-);
-
--- 3. Storage access: the uploader may write the original only, only while uploading.
-select is(
-  public.film_object_allowed('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbb01/' || current_setting('test.film') || '/original', 'upload'),
-  true,
-  'head coach may upload the original'
-);
-select is(
-  public.film_object_allowed('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbb01/' || current_setting('test.film') || '/proxy.mp4', 'upload'),
-  false,
-  'a coach cannot write the proxy'
-);
-select is(
-  public.film_object_allowed('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbb02/ffffffff-ffff-4fff-8fff-ffffffffff09/original', 'upload'),
-  false,
-  'a coach cannot upload into another team''s film'
-);
-select is(
-  public.film_object_allowed('not-a-team/x/original', 'read'),
-  false,
-  'a malformed key is refused'
-);
-
--- 4. Status: the coach finishes the upload, the worker does the rest.
-select lives_ok(
-  $$update public.film set status = 'processing' where id = current_setting('test.film')::uuid$$,
-  'the uploader marks the upload finished'
-);
-select is(
-  public.film_object_allowed('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbb01/' || current_setting('test.film') || '/original', 'upload'),
-  false,
-  'nothing more is uploaded once processing'
+  $$update public.film set status = 'charting' where id = current_setting('test.film')::uuid$$,
+  'and back to charting'
 );
 select throws_ok(
   $$update public.film set status = 'ready' where id = current_setting('test.film')::uuid$$,
-  '42501', null,
-  'a coach cannot mark film ready'
+  '23514', null,
+  'the upload statuses are gone'
 );
 select throws_ok(
-  $$update public.film set proxy_key = 'x' where id = current_setting('test.film')::uuid$$,
+  $$update public.film set source = 'upload' where id = current_setting('test.film')::uuid$$,
   '42501', null,
-  'a coach cannot set the proxy key'
+  'a film keeps its source'
 );
-
 reset role;
 select pg_temp.worker();
 select lives_ok(
-  $$update public.film
-      set status = 'ready',
-          proxy_key = storage_key,
-          duration_ms = 9000000
-    where id = current_setting('test.film')::uuid$$,
-  'the storage function marks the film ready, streaming the original'
+  $$update public.film set duration_ms = 9000000 where id = current_setting('test.film')::uuid$$,
+  'the service role sets the length'
 );
 set local role authenticated;
 
--- 5. Clips.
+-- 3. Clips.
 select pg_temp.login('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa12');
 select lives_ok(
   $$insert into public.film_clips (team_id, film_id, play_number, start_ms, end_ms, side, down, distance, formation, coverage)
@@ -255,16 +209,16 @@ select lives_ok(
 select set_config('test.clip1', (select id::text from public.film_clips where play_number = 1), true);
 select set_config('test.clip2', (select id::text from public.film_clips where play_number = 2), true);
 select throws_ok(
-  $$insert into public.film_clips (team_id, film_id, start_ms, end_ms)
-    values ('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbb01', current_setting('test.film')::uuid, 5000, 5000)$$,
+  $$insert into public.film_clips (team_id, film_id, play_number, start_ms, end_ms)
+    values ('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbb01', current_setting('test.film')::uuid, 3, 5000, 5000)$$,
   '23514', null,
   'a clip ends after it starts'
 );
 select throws_ok(
-  $$insert into public.film_clips (team_id, film_id, start_ms, end_ms)
-    values ('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbb01', current_setting('test.film')::uuid, 8999000, 9001000)$$,
+  $$insert into public.film_clips (team_id, film_id, play_number, start_ms, end_ms)
+    values ('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbb01', current_setting('test.film')::uuid, 3, 8999000, 9001000)$$,
   '23514', null,
-  'a clip ends inside the film'
+  'a clip ends inside the film once its length is known'
 );
 select throws_ok(
   $$update public.film_clips set film_id = 'ffffffff-ffff-4fff-8fff-ffffffffff09'
@@ -273,10 +227,10 @@ select throws_ok(
   'a clip stays on its film'
 );
 
--- 6. Cross-team links are refused.
+-- 4. Cross-team links are refused.
 select throws_ok(
-  $$insert into public.film_clips (team_id, film_id, start_ms, end_ms)
-    values ('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbb01', 'ffffffff-ffff-4fff-8fff-ffffffffff09', 0, 1000)$$,
+  $$insert into public.film_clips (team_id, film_id, play_number, start_ms, end_ms)
+    values ('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbb01', 'ffffffff-ffff-4fff-8fff-ffffffffff09', 1, 0, 1000)$$,
   '23503', null,
   'a clip cannot point at another team''s film'
 );
@@ -300,22 +254,8 @@ select lives_ok(
   'a clip links a same-team look and an unassigned play'
 );
 
--- 7. Players see nothing until a clip's play is assigned to them.
-select pg_temp.login('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa13');
-select is((select count(*)::int from public.film), 0, 'the QB sees no film yet');
-select is((select count(*)::int from public.film_clips), 0, 'the QB sees no clips yet');
-select is(
-  public.film_object_allowed('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbb01/' || current_setting('test.film') || '/original', 'read'),
-  false,
-  'the QB cannot stream the proxy yet'
-);
-select throws_ok(
-  $$insert into public.film_clips (team_id, film_id, start_ms, end_ms)
-    values ('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbb01', current_setting('test.film')::uuid, 0, 1000)$$,
-  '42501', null,
-  'a player cannot mark plays'
-);
-
+-- 5. Players never see film or clips, even behind an assigned play: they learn from the
+-- 3D play itself.
 select pg_temp.login('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa15');
 select lives_ok(
   $$update public.film_clips set play_id = 'cccccccc-cccc-4ccc-8ccc-cccccccccc01'
@@ -324,38 +264,23 @@ select lives_ok(
 );
 
 select pg_temp.login('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa13');
-select results_eq(
-  $$select id from public.film_clips$$,
-  $$values (current_setting('test.clip1')::uuid)$$,
-  'the QB sees only the clip of their assigned play'
-);
-select is((select count(*)::int from public.film), 1, 'the QB reads that film''s row');
-select is(
-  public.film_object_allowed('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbb01/' || current_setting('test.film') || '/original', 'read'),
-  true,
-  'the QB streams the proxy'
-);
-select is(
-  public.film_object_allowed('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbb01/' || current_setting('test.film') || '/thumbs/1.jpg', 'read'),
-  true,
-  'the QB reads that film''s thumbnails'
-);
-select is(
-  public.film_object_allowed('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbb01/' || current_setting('test.film') || '/original', 'delete'),
-  false,
-  'the QB cannot delete the film''s files'
+select is((select count(*)::int from public.film), 0, 'the QB sees no film');
+select is((select count(*)::int from public.film_clips), 0,
+  'the QB sees no clips, not even the one behind their assigned play');
+select is((select count(*)::int from public.plays where id = 'cccccccc-cccc-4ccc-8ccc-cccccccccc01'), 1,
+  'the QB still reads the assigned play');
+select throws_ok(
+  $$insert into public.film_clips (team_id, film_id, play_number, start_ms, end_ms)
+    values ('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbb01', current_setting('test.film')::uuid, 9, 0, 1000)$$,
+  '42501', null,
+  'a player cannot mark plays'
 );
 
 select pg_temp.login('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa14');
 select is((select count(*)::int from public.film) + (select count(*)::int from public.film_clips), 0,
   'a player with nothing assigned sees no film and no clips');
-select is(
-  public.film_object_allowed('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbb01/' || current_setting('test.film') || '/original', 'read'),
-  false,
-  'nor streams the proxy'
-);
 
--- 8. Another team sees nothing.
+-- 6. Another team sees nothing.
 select pg_temp.login('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa21');
 select is(
   (select count(*)::int from public.film where team_id = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbb01')
@@ -363,36 +288,36 @@ select is(
   0,
   'Team B sees none of Team A''s film or clips'
 );
-select is(
-  public.film_object_allowed('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbb01/' || current_setting('test.film') || '/original', 'read'),
-  false,
-  'Team B cannot read Team A''s film files'
-);
+delete from public.film where id = current_setting('test.film')::uuid;
 
--- 9. Deleting goes through the storage function, so storage is cleaned up first.
-select pg_temp.login('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa11');
-select is(
-  public.film_object_allowed('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbb01/' || current_setting('test.film') || '/original', 'delete'),
-  true,
-  'head coach may delete the film''s files'
-);
-select throws_ok(
-  $$delete from public.film where id = current_setting('test.film')::uuid$$,
-  '42501', null,
-  'clients cannot delete the film row directly'
-);
+-- 7. Nothing of the stored-video path is left.
 reset role;
-select pg_temp.worker();
+select hasnt_column('public', 'film', 'storage_key', 'film has no storage key');
+select hasnt_column('public', 'film', 'proxy_key', 'film has no proxy key');
+select hasnt_column('public', 'film', 'size_bytes', 'film has no size');
+select hasnt_column('public', 'teams', 'film_quota_bytes', 'teams have no film quota');
+select hasnt_function('public', 'film_object_allowed', 'the film-storage access check is gone');
+select hasnt_function('app', 'can_view_film', 'the player film access helper is gone');
+set local role authenticated;
+
+-- 8. Deleting is a plain delete by whoever can edit the film, and takes its clips with it.
+select pg_temp.login('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa12');
 delete from public.film where id = current_setting('test.film')::uuid;
 select is(
-  (select count(*)::int from public.film_clips where film_id = current_setting('test.film')::uuid),
-  0,
-  'deleting the film removes its clips'
+  (select count(*)::int from public.film where id = current_setting('test.film')::uuid),
+  1,
+  'neither Team B nor the OC can delete film in a defense folder'
+);
+select pg_temp.login('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa11');
+select lives_ok(
+  $$delete from public.film where id = current_setting('test.film')::uuid$$,
+  'the head coach deletes the game'
 );
 select is(
-  (select film_quota_bytes from public.teams where id = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbb02'),
-  10737418240::bigint,
-  'a team gets 10 GiB of film by default'
+  (select count(*)::int from public.film where id = current_setting('test.film')::uuid)
+    + (select count(*)::int from public.film_clips where film_id = current_setting('test.film')::uuid),
+  0,
+  'the game and its clips are gone'
 );
 
 select * from finish();

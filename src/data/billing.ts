@@ -7,8 +7,7 @@ export type PaidPlan = Exclude<PlanId, 'starter'>
 export interface TeamBilling {
   plan: PlanId
   limits: { coaches: number | null; players: number | null; plays: number | null }
-  usage: { coaches: number; players: number; plays: number; filmUsed: number }
-  filmQuota: number
+  usage: { coaches: number; players: number; plays: number }
   isHeadCoach: boolean
   status: string | null
   renewsAt: string | null
@@ -36,9 +35,7 @@ export async function getTeamBilling(teamId: string): Promise<TeamBilling | null
       coaches: row.coaches,
       players: row.players,
       plays: row.plays,
-      filmUsed: row.film_used,
     },
-    filmQuota: row.film_quota,
     isHeadCoach: row.is_head_coach,
     status: row.status,
     renewsAt: row.renews_at,

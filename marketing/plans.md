@@ -73,6 +73,7 @@ Stripe isn't connected yet. Its fee is the only cost that grows with every sale.
 - The coach drops a Hudl export into the browser and charts each play on their own computer. The video is never uploaded, so film costs us nothing per GB.
 - We save only what the coach charts: the game and clip details, tracks and the drawn play. That is a few small database rows per play.
 - So there is no film allowance and no film add-on to sell. Charting from Hudl film is a Team and Program feature (the `film` flag in `public.plans`).
+- Film storage itself (the R2 bucket, the per-team quota and the 50 GB add-on) was removed from the app in #104.
 - Charting from a Hudl export is not shipped yet (#98, #99). Until it is, the app and these pages call it "coming this season".
 
 ---

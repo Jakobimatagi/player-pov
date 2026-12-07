@@ -102,9 +102,9 @@ insert into public.assignments (team_id, playbook_id, assignee_user, created_by)
 
 -- Film and clips, made by the worker. Team A: clips 1 and 2. Team B: clip 9.
 select pg_temp.worker();
-insert into public.film (id, team_id, title, size_bytes) values
-  ('ffffffff-ffff-4fff-8fff-ffffffffff01', 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbb01', 'A game', 1000),
-  ('ffffffff-ffff-4fff-8fff-ffffffffff09', 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbb02', 'B game', 1000);
+insert into public.film (id, team_id, title) values
+  ('ffffffff-ffff-4fff-8fff-ffffffffff01', 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbb01', 'A game'),
+  ('ffffffff-ffff-4fff-8fff-ffffffffff09', 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbb02', 'B game');
 insert into public.film_clips (id, team_id, film_id, play_number, start_ms, end_ms) values
   ('11111111-1111-4111-8111-111111111101', 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbb01',
    'ffffffff-ffff-4fff-8fff-ffffffffff01', 1, 1000, 8000),
@@ -245,10 +245,9 @@ select pg_temp.login('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa11');
 select is((select count(*)::int from public.clip_tracks), 2, 'the head coach reads every clip''s tracks');
 
 select pg_temp.login('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa13');
-select results_eq(
-  $$select clip_id from public.clip_tracks$$,
-  $$values ('11111111-1111-4111-8111-111111111101'::uuid)$$,
-  'a player reads only the tracks of a clip whose play is assigned to him'
+select is(
+  (select count(*)::int from public.clip_tracks), 0,
+  'a player reads no tracks, even for a clip whose play is assigned to them (staff only since 20261216000000)'
 );
 select throws_ok(
   $$insert into public.clip_tracks (clip_id, team_id, homography, tracks)

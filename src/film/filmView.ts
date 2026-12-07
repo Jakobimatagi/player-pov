@@ -1,29 +1,13 @@
 import type { FilmStatus } from '../data/database.types'
-import { formatBytes } from './uploadPlan'
 
 /** What a coach sees for each film state. */
 export function statusLabel(status: FilmStatus): string {
   switch (status) {
-    case 'uploading':
-      return 'Upload not finished'
-    case 'processing':
-      return 'Processing'
-    case 'ready':
-      return 'Ready'
-    case 'failed':
-      return 'Upload failed'
-    case 'local':
-      return 'Clips on your computer'
+    case 'charting':
+      return 'Charting'
+    case 'done':
+      return 'Done'
   }
-}
-
-/** "Lincoln at Central.mp4" → "Lincoln at Central". */
-export function titleFromFileName(name: string): string {
-  const base = name
-    .replace(/\.[^.]+$/, '')
-    .replace(/[_]+/g, ' ')
-    .trim()
-  return base.slice(0, 120)
 }
 
 /** 5400000 → "1:30:00"; 754000 → "12:34". */
@@ -47,18 +31,6 @@ export function formatGameDate(date: string | null): string {
     day: 'numeric',
     year: 'numeric',
   })
-}
-
-/** "1.2 GB of 4.0 GB · 30%". */
-export function progressLabel(sent: number, total: number): string {
-  const pct = total > 0 ? Math.floor((sent / total) * 100) : 0
-  return `${formatBytes(sent)} of ${formatBytes(total)} · ${pct}%`
-}
-
-/** Share of the team quota used, 0 to 100. */
-export function usagePercent(used: number, quota: number): number {
-  if (quota <= 0) return 100
-  return Math.min(100, Math.max(0, (used / quota) * 100))
 }
 
 /** "Lincoln High · Week of Nov 23". */

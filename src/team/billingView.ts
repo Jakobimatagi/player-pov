@@ -25,8 +25,7 @@ export const PAID_PLANS: readonly { id: PaidPlan; price: string; blurb: string }
 export const DEMO_BILLING: TeamBilling = {
   plan: 'starter',
   limits: { coaches: 1, players: 25, plays: 15 },
-  usage: { coaches: 1, players: 18, plays: 12, filmUsed: 0 },
-  filmQuota: 0,
+  usage: { coaches: 1, players: 18, plays: 12 },
   isHeadCoach: true,
   status: null,
   renewsAt: null,

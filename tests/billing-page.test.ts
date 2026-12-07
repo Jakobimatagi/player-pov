@@ -19,7 +19,6 @@ const paid: TeamBilling = {
   ...DEMO_BILLING,
   plan: 'team',
   limits: { coaches: null, players: null, plays: null },
-  filmQuota: 10 * 1024 ** 3,
   status: 'active',
   renewsAt: '2027-11-22T21:50:06Z',
   hasCustomer: true,
