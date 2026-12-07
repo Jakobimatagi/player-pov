@@ -19,7 +19,7 @@ const message = (err: unknown, fallback: string) => (err instanceof Error ? err.
 
 /**
  * /film: the team's games. Scheme HQ stores no video: a game comes from a Hudl export
- * opened on Chart plays, and its clips stay on the coach's computer. Coaches see each game's
+ * opened on Chart from film, and its clips stay on the coach's computer. Coaches see each game's
  * status and delete it here. Players are sent home; they learn from the 3D play.
  */
 export function FilmPage() {

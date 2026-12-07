@@ -168,7 +168,7 @@ select throws_ok(
   'the head coach cannot link their team to another account'
 );
 select hasnt_column('public', 'teams', 'film_quota_bytes',
-  'there is no film quota to raise: film is no longer stored (20261215000000)');
+  'there is no film quota to raise: film is no longer stored (20261216000000)');
 select throws_ok(
   $$update public.plans set max_plays = null where id = 'starter'$$,
   '42501', null,

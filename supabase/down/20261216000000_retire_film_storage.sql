@@ -1,4 +1,4 @@
--- Rollback for 20261215000000_retire_film_storage.sql: restores the schema of
+-- Rollback for 20261216000000_retire_film_storage.sql: restores the schema of
 -- 20261213000000_film_local_clips.sql (storage columns, quota, film add-on, player access,
 -- the film-storage access helpers). It does not restore any video.
 --
@@ -271,6 +271,20 @@ drop policy clips_select on public.film_clips;
 create policy clips_select on public.film_clips
   for select to authenticated
   using (app.is_staff(team_id) or (play_id is not null and app.can_view_play(play_id)));
+
+drop policy clip_tracks_select on public.clip_tracks;
+create policy clip_tracks_select on public.clip_tracks
+  for select to authenticated
+  using (
+    app.is_staff(team_id)
+    or exists (
+      select 1
+      from public.film_clips c
+      where c.id = clip_id
+        and c.play_id is not null
+        and app.can_view_play(c.play_id)
+    )
+  );
 
 -- 1. Object access for the film-storage function.
 create function app.film_of_object(obj text)

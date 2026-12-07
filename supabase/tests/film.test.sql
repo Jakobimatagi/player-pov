@@ -107,7 +107,7 @@ values ('ffffffff-ffff-4fff-8fff-ffffffffff09', 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbb
 
 set local role authenticated;
 
--- 1. Adding a game. Film is no longer stored (20261215000000): a game comes from an export.
+-- 1. Adding a game. Film is no longer stored (20261216000000): a game comes from an export.
 select pg_temp.login('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa11');
 select lives_ok(
   $$insert into public.film (team_id, folder_id, title, opponent, game_date, source, created_by)

@@ -4,14 +4,14 @@ Scheme HQ does not store game video. A coach opens a Hudl export on **Chart from
 
 | Piece          | Where                                                                                                                                                                                 |
 | -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Tables and RLS | `supabase/migrations/20261207000000_film.sql`, `20261213000000_film_local_clips.sql`, `20261215000000_retire_film_storage.sql`; `supabase/tests/film.test.sql`, `film_local.test.sql` |
+| Tables and RLS | `supabase/migrations/20261207000000_film.sql`, `20261213000000_film_local_clips.sql`, `20261216000000_retire_film_storage.sql`; `supabase/tests/film.test.sql`, `film_local.test.sql` |
 | Game film page | `/film` (`src/film/FilmPage.tsx`), games and clips (metadata only); no longer in the nav                                                                                               |
 | Import page    | `/chart` (`src/film/ChartImportPage.tsx`, `src/data/filmImport.ts`)                                                                                                                   |
 | Browser side   | `src/data/film.ts` (list, delete, pack weeks)                                                                                                                                         |
 
 ## Stored video, retired (#104)
 
-Until #104 a coach uploaded one video per game to a Cloudflare R2 bucket through the `film-storage` Edge Function, with a per-team quota (`teams.film_quota_bytes`) and a 50 GB film add-on. Migration `20261215000000_retire_film_storage.sql` removed all of it: the storage columns (`storage_key`, `proxy_key`, `size_bytes`), the quota and add-on, the object-access functions and the player read path. A game uploaded before then keeps `source = 'upload'`, its clips and its play links; its video is gone. New film can only come from an export.
+Until #104 a coach uploaded one video per game to a Cloudflare R2 bucket through the `film-storage` Edge Function, with a per-team quota (`teams.film_quota_bytes`) and a 50 GB film add-on. Migration `20261216000000_retire_film_storage.sql` removed all of it: the storage columns (`storage_key`, `proxy_key`, `size_bytes`), the quota and add-on, the object-access functions and the player read path. A game uploaded before then keeps `source = 'upload'`, its clips and its play links; its video is gone. New film can only come from an export.
 
 ## Limits
 

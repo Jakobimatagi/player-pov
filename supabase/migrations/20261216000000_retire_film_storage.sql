@@ -1,5 +1,5 @@
 -- Retire film storage (issues #97 phase 4, #104).
--- Rollback (not applied by supabase db push): supabase/down/20261215000000_retire_film_storage.sql
+-- Rollback (not applied by supabase db push): supabase/down/20261216000000_retire_film_storage.sql
 --
 -- Scheme HQ no longer stores game video. A coach charts plays from a Hudl export that stays
 -- on their computer (20261213000000_film_local_clips.sql); only rows, tracks and compiled
@@ -10,7 +10,8 @@
 --    deleted from the repo and must be undeployed by hand (see the PR checklist).
 -- 2. Players no longer read film or clips. They learn from the 3D play they are assigned,
 --    never from game video, so film and film_clips are staff only and app.can_view_film
---    goes.
+--    goes. clip_tracks (20261214000000) is staff only too: its player path went through
+--    film_clips, which players can no longer read.
 -- 3. film.storage_key, proxy_key and size_bytes are dropped. Every film is now deleted with
 --    a plain delete by whoever can edit it; the film_guard_delete trigger goes.
 -- 4. film.status is 'charting' or 'done'. Every existing film becomes 'charting'.
@@ -43,6 +44,11 @@ create policy film_select on public.film
 
 drop policy clips_select on public.film_clips;
 create policy clips_select on public.film_clips
+  for select to authenticated
+  using (app.is_staff(team_id));
+
+drop policy clip_tracks_select on public.clip_tracks;
+create policy clip_tracks_select on public.clip_tracks
   for select to authenticated
   using (app.is_staff(team_id));
 

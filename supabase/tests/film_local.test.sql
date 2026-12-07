@@ -77,7 +77,7 @@ insert into public.memberships (team_id, user_id, role, position, coordinates) v
   ('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbb01', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa14', 'player', 'WR', null),
   ('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbb02', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa21', 'head_coach', null, null);
 
--- A film uploaded before storage was retired (20261215000000) on Team A, so the checks that
+-- A film uploaded before storage was retired (20261216000000) on Team A, so the checks that
 -- files only go on export film have a clip. New uploads are refused, so the guard is off.
 select pg_temp.worker();
 set local session_replication_role = replica;
