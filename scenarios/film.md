@@ -5,7 +5,7 @@ Scheme HQ does not store game video. A coach opens a Hudl export on **Chart from
 | Piece          | Where                                                                                                                                                                                 |
 | -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Tables and RLS | `supabase/migrations/20261207000000_film.sql`, `20261213000000_film_local_clips.sql`, `20261216000000_retire_film_storage.sql`; `supabase/tests/film.test.sql`, `film_local.test.sql` |
-| Game film page | `/film` (`src/film/FilmPage.tsx`), games and clips (metadata only); no longer in the nav                                                                                               |
+| Game film page | `/film` (`src/film/FilmPage.tsx`), games and clips (metadata only); no longer in the nav                                                                                              |
 | Import page    | `/chart` (`src/film/ChartImportPage.tsx`, `src/data/filmImport.ts`)                                                                                                                   |
 | Browser side   | `src/data/film.ts` (list, delete, pack weeks)                                                                                                                                         |
 
