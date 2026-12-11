@@ -101,7 +101,8 @@ export const ROUTES = {
   seam: {
     legs: [
       [0, 4],
-      [-1, 40],
+      [-2, 12],
+      [-7, 40],
     ],
     say: 'seam',
   },

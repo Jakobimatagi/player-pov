@@ -117,7 +117,7 @@ function Summary({
                     : r.result === 'sack'
                       ? 'sacked'
                       : 'incomplete'}
-              {r.read ? ', best ball' : ''}
+              {r.read ? ', right read' : ''}
             </span>
             <span className="font-semibold tabular-nums">{r.total}</span>
           </li>

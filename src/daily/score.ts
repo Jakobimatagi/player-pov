@@ -1,12 +1,14 @@
 import type { Coverage, ThrowType } from './field'
 import { type Outcome, resolveThrow, type Result, type Snap } from './engine'
-import { ROUTES } from './plays'
+import { ROUTES, type Slot } from './plays'
+import { readFor } from './rules'
 import { dayNumber, SNAPS_PER_DAY } from './daily'
 
 /**
  * Points for one snap, out of 100:
  * a completion is 40, moving the chains adds 15 and every yard adds one, up to 25;
- * calling the coverage before the snap adds 10, and throwing the best ball adds 10.
+ * calling the coverage before the snap adds 10, and making the right read adds 10. The
+ * right read comes from the read rules for the play against that coverage.
  * Throwing it away is worth 10, a pass broken up 5, a pick or a sack nothing.
  */
 export const SNAP_MAX = 100
@@ -49,50 +51,71 @@ export function options(snap: Snap, t: number): Option[] {
   return out.sort((a, b) => b.value - a.value)
 }
 
-/** Close enough to the best ball counts as the right read. */
-const READ_SLACK = 4
-
 export interface SnapResult {
   result: Result
   yards: number
   first: boolean
   coverage: Coverage
   call: Coverage | null
+  /** The throw matched the read rules. */
   read: boolean
-  /** The best ball at the moment of the throw, in words. */
-  best: string
+  /** Whom the quarterback reads on this play against this coverage. */
+  key: string
+  /** The right throw, in words. */
+  answer: string
+  /** Why it is the right throw. */
+  why: string
   play: number
   callPoints: number
   readPoints: number
   total: number
 }
 
-export function describeOption(snap: Snap, option: Option): string {
+export function describeOption(snap: Snap, option: Pick<Option, 'target' | 'type'>): string {
   const runner = snap.offense[option.target]
   if (runner == null) return ''
   return `${runner.slot} on the ${ROUTES[runner.route].say}, ${option.type}`
 }
 
+/** The right throws for this snap that the quarterback actually has, best first. */
+export function rightThrows(snap: Snap): { slots: Slot[]; key: string; why: string } {
+  const rule = readFor(snap.spec.conceptId, snap.spec.coverage, snap.freeRushers > 0)
+  const open = new Set(snap.eligible.map((i) => (snap.offense[i] as Snap['offense'][number]).slot))
+  return { slots: rule.throw.filter((slot) => open.has(slot)), key: rule.key, why: rule.why }
+}
+
+function answerText(snap: Snap, slots: readonly Slot[]): string {
+  if (slots.length === 0) return 'throw it away'
+  return slots
+    .map((slot) => {
+      const runner = snap.offense.find((r) => r.slot === slot)
+      return runner == null ? slot : `${slot} on the ${ROUTES[runner.route].say}`
+    })
+    .join(' or ')
+}
+
 /**
- * Scores a snap. `t` is when the ball came out, or when the sack landed; a throw away
- * is judged against the throws that were there at that moment.
+ * Scores a snap. The read is graded from the read rules: the right throw is the one the
+ * rules give for this play against this coverage, or the hot throw when a rusher came
+ * free. A sack is never the right read.
  */
 export function scoreSnap(
   snap: Snap,
   outcome: Outcome,
-  t: number,
   call: Coverage | null,
   thrown: { target: number; type: ThrowType } | null,
 ): SnapResult {
   const distance = snap.spec.distance
   const play = playPoints(outcome, distance)
-  const all = options(snap, Math.min(t, snap.pressureT - 0.05))
-  const top = all[0]
-  const mine = outcome.result === 'sack' ? -Infinity : value(outcome, distance)
-  const read = top == null ? outcome.result !== 'sack' : mine >= top.value - READ_SLACK
+  const right = rightThrows(snap)
+  const slot = thrown == null ? null : (snap.offense[thrown.target]?.slot ?? null)
+  const read =
+    outcome.result !== 'sack' &&
+    (right.slots.length === 0
+      ? outcome.result === 'away'
+      : slot != null && right.slots.includes(slot))
   const callPoints = call === snap.spec.coverage ? 10 : 0
   const readPoints = read ? 10 : 0
-  void thrown
   return {
     result: outcome.result,
     yards: outcome.yards,
@@ -100,7 +123,9 @@ export function scoreSnap(
     coverage: snap.spec.coverage,
     call,
     read,
-    best: top != null && top.value > 10 ? describeOption(snap, top) : 'throw it away',
+    key: right.key,
+    answer: answerText(snap, right.slots),
+    why: right.why,
     play,
     callPoints,
     readPoints,
@@ -201,7 +226,7 @@ export function shareText(day: string, results: readonly SnapResult[]): string {
   return [
     `Daily Read #${dayNumber(day)}: ${dayTotal(results)}/${SNAPS_PER_DAY * SNAP_MAX}`,
     results.map(square).join(''),
-    `Best ball ${reads}/${results.length}`,
+    `Right reads ${reads}/${results.length}`,
     DAILY_URL,
   ].join('\n')
 }

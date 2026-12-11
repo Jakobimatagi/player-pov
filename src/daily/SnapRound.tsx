@@ -74,7 +74,7 @@ export function SnapRound({
     (out: Outcome, at: number, thrown: { target: number; type: ThrowType } | null) => {
       setOutcome(out)
       setRelease(at)
-      setResult(scoreSnap(snap, out, at, call, thrown))
+      setResult(scoreSnap(snap, out, call, thrown))
       setPhase(out.flight ? 'flight' : 'done')
     },
     [snap, call],
@@ -227,7 +227,7 @@ export function SnapRound({
           strokeWidth={0.22}
         />
 
-        {/* Routes: the QB knows his play. */}
+        {/* Routes: the QB knows the play. */}
         {!live &&
           snap.offense.map((runner, i) =>
             runner.slot === 'RB' && snap.backIn ? null : (
@@ -394,14 +394,14 @@ export function SnapRound({
         <div className={`flex flex-col gap-2 ${phase === 'flight' ? 'invisible' : ''}`}>
           <p className="font-display text-2xl font-bold">{headline(result)}</p>
           <p className="text-sm">
-            {result.total} points: the play {result.play}, coverage call {result.callPoints}, best
-            ball {result.readPoints}.
+            {result.total} points: the play {result.play}, coverage call {result.callPoints}, right
+            read {result.readPoints}.
           </p>
           <ul className="flex flex-col gap-1 text-sm text-muted-foreground">
             <li>
               It was {COVERAGE_NAME[spec.coverage]}
               {spec.disguise ? `, shown ${SHELL_SAY[snap.shellShown]} before the snap` : ''}.{' '}
-              {COVERAGE_LESSON[spec.coverage].replace(/^Cover \d: /, '')}
+              {COVERAGE_LESSON[spec.coverage]}
             </li>
             <li>
               {snap.freeRushers === 0
@@ -410,8 +410,8 @@ export function SnapRound({
             </li>
             <li>
               {result.read
-                ? 'You threw the best ball.'
-                : `Best ball when you let it go: ${result.best}.`}
+                ? `Right read: ${result.answer}. ${result.why}`
+                : `The read is ${result.key}, and the throw is ${result.answer}. ${result.why}`}
             </li>
           </ul>
           <div className="mt-1 grid grid-cols-2 gap-2">

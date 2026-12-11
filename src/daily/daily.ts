@@ -1,4 +1,5 @@
 import { COVERAGES, type Coverage } from './field'
+import { COVERAGE_RULES } from './rules'
 import { CONCEPTS } from './plays'
 import type { SnapSpec } from './engine'
 
@@ -77,7 +78,14 @@ function snapFrom(rng: () => number, coverage: Coverage, conceptId: string): Sna
     mirror: rng() < 0.5,
     coverage,
     disguise: rng() < 0.3,
-    blitz: coverage === 'cover0' ? true : coverage === 'cover1' ? rng() < 0.5 : rng() < 0.35,
+    blitz:
+      coverage === 'cover0'
+        ? true
+        : !COVERAGE_RULES[coverage].canBlitz
+          ? false
+          : coverage === 'cover1'
+            ? rng() < 0.5
+            : rng() < 0.35,
     blitzStrong: rng() < 0.5,
     tell: rng() < 0.6,
     press: rng() < 0.5,

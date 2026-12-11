@@ -14,13 +14,23 @@ export interface Pt {
   d: number
 }
 
-export const COVERAGES = ['cover0', 'cover1', 'cover2', 'cover3', 'cover4'] as const
+export const COVERAGES = [
+  'cover0',
+  'cover1',
+  'cover2',
+  'cover2man',
+  'tampa2',
+  'cover3',
+  'cover4',
+] as const
 export type Coverage = (typeof COVERAGES)[number]
 
 export const COVERAGE_NAME: Record<Coverage, string> = {
   cover0: 'Cover 0',
   cover1: 'Cover 1',
   cover2: 'Cover 2',
+  cover2man: '2 Man',
+  tampa2: 'Tampa 2',
   cover3: 'Cover 3',
   cover4: 'Cover 4',
 }
@@ -28,26 +38,22 @@ export const COVERAGE_NAME: Record<Coverage, string> = {
 /** What each coverage is and where it gives up throws. No dashes: this is player copy. */
 export const COVERAGE_LESSON: Record<Coverage, string> = {
   cover0:
-    'Cover 0: man on every receiver and nobody deep. Someone comes free, so the ball has to come out fast to the quickest win.',
+    'Man on every receiver, nobody deep, and more rushers than blockers. The ball has to come out fast to the quickest win.',
   cover1:
-    'Cover 1: man across with one safety in the middle of the field. Throw to the receiver who wins on his break, away from that safety.',
+    'Man across with one free safety in the middle of the field and a robber or extra rusher. Throw to the route that breaks away from its defender, away from that safety.',
   cover2:
-    'Cover 2: two deep halves and five underneath. It opens on the sideline between the corner and the safety, and over the middle behind the linebackers.',
+    'Two deep halves and five underneath, with the corners squatting in the flats. It opens on the sideline behind the corner and in front of the safety, and over the middle behind the linebackers.',
+  cover2man:
+    'Man underneath with the defenders trailing, and two safeties over the top. Routes that stop or cross beat the trail; deep balls do not.',
+  tampa2:
+    'Cover 2 outside, but the middle linebacker runs to the deep middle. The seams close, and the short middle opens underneath.',
   cover3:
-    'Cover 3: three deep and four underneath. The flats and the windows between the underneath defenders are there before the deep ones close.',
+    'Three deep and four underneath. The flats and the windows between the underneath defenders are there before the deep ones close.',
   cover4:
-    'Cover 4: four deep and three underneath. The deep defenders sit back, so the short and middle routes are open early.',
+    'Four deep and three underneath, with the safeties reading the #2 receivers. The deep defenders sit back, so the short routes outside are open early.',
 }
 
 export type Shell = 'two-high' | 'one-high' | 'zero'
-
-export const SHELL_OF: Record<Coverage, Shell> = {
-  cover0: 'zero',
-  cover1: 'one-high',
-  cover2: 'two-high',
-  cover3: 'one-high',
-  cover4: 'two-high',
-}
 
 export type Protection = 'left' | 'right' | 'max'
 

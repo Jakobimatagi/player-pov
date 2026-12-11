@@ -48,7 +48,7 @@ describe('2D Daily Read', () => {
     expect(buildSnap(blitz, 'left').pressureT).toBeLessThan(four.pressureT)
   })
 
-  it('takes the back out of the pattern when he stays in to block', () => {
+  it('takes the back out of the pattern when it stays in to block', () => {
     const out = buildSnap(base, 'left')
     const kept = buildSnap(base, 'max')
     expect(out.eligible).toHaveLength(5)
@@ -83,25 +83,23 @@ describe('2D Daily Read', () => {
 
   it('scores out of 100 and gives nothing for a sack', () => {
     const snap = buildSnap(base, 'max')
-    const best = options(snap, 1.3)[0]
-    expect(best).toBeDefined()
-    const top = scoreSnap(snap, best!.outcome, 1.3, 'cover3', {
-      target: best!.target,
-      type: best!.type,
-    })
+    // Smash against Cover 3: the hitch is the read.
+    const x = snap.offense.findIndex((r) => r.slot === 'X')
+    const hitch = resolveThrow(snap, x, 'bullet', 1.0)
+    const top = scoreSnap(snap, hitch, 'cover3', { target: x, type: 'bullet' })
     expect(top.read).toBe(true)
     expect(top.callPoints).toBe(10)
     expect(top.total).toBeLessThanOrEqual(SNAP_MAX)
-    const sacked = scoreSnap(snap, sackOutcome(), snap.pressureT, null, null)
+    const sacked = scoreSnap(snap, sackOutcome(), null, null)
     expect(sacked.play).toBe(0)
     expect(sacked.read).toBe(false)
     expect(sacked.yards).toBeLessThan(0)
-    expect(scoreSnap(snap, awayOutcome(), 1.3, null, null).play).toBe(10)
+    expect(scoreSnap(snap, awayOutcome(), null, null).play).toBe(10)
   })
 
   it('builds share text and copy without dashes', () => {
     const snap = buildSnap(base, 'max')
-    const result = scoreSnap(snap, sackOutcome(), snap.pressureT, null, null)
+    const result = scoreSnap(snap, sackOutcome(), null, null)
     const text = shareText('2026-12-11', [result, result])
     expect(text.split('\n')[0]).toBe('Daily Read #1: 0/500')
     expect(text).toContain('https://www.schemehq.app/daily')

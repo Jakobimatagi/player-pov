@@ -6,10 +6,10 @@ import {
   type Protection,
   type Pt,
   type Shell,
-  SHELL_OF,
   type ThrowType,
 } from './field'
 import { buildOffense, conceptById, type Runner, runnerAt } from './plays'
+import { COVERAGE_RULES, type Landmark, LANDMARKS, type Spot, type ZoneName } from './rules'
 
 /**
  * One snap of the 2D game: the offense runs its routes, the defense plays its coverage
@@ -39,8 +39,16 @@ export type DefPos = 'DL' | 'LB' | 'CB' | 'S'
 
 export type Role =
   | { kind: 'rush'; free: boolean; arrive: number }
-  | { kind: 'man'; target: number; lag: number }
-  | { kind: 'zone'; deep: boolean; at: Pt; radius: number; carry?: number }
+  | { kind: 'man'; target: number; lag: number; cushion: number }
+  | {
+      kind: 'zone'
+      deep: boolean
+      at: Pt
+      radius: number
+      carry?: number
+      squeeze: boolean
+      width: number
+    }
 
 export interface Defender {
   id: string
@@ -72,10 +80,14 @@ export interface Snap {
   ds: Float32Array
 }
 
-export const SNAP_SECONDS = 5
+export const SNAP_SECONDS = 7
 const DT = 1 / 30
 const REACT = 0.25
 const REACT_MAN = 0.6
+/** Deep defenders read the quarterback from far off, so they find the ball a beat later. */
+const REACT_DEEP = 0.4
+/** How fast an off man defender closes the cushion, yards a second. */
+const CLOSE = 2
 
 const SPEED: Record<DefPos, number> = { DL: 5.4, LB: 6.4, CB: 7.1, S: 7.0 }
 
@@ -132,8 +144,10 @@ export function buildSnap(spec: SnapSpec, protection: Protection): Snap {
   const s = strong
   const C = CENTER
   const coverage = spec.coverage
-  const man = coverage === 'cover0' || coverage === 'cover1'
-  const shellShown = spec.disguise ? flipShell(SHELL_OF[coverage]) : SHELL_OF[coverage]
+  const rule = COVERAGE_RULES[coverage]
+  const man = rule.family === 'man'
+  const blitzing = coverage === 'cover0' || (spec.blitz && rule.canBlitz)
+  const shellShown = spec.disguise ? flipShell(rule.shell) : rule.shell
 
   const at = (i: number, t: number) => runnerAt(offense[i] as Runner, t)
 
@@ -146,7 +160,7 @@ export function buildSnap(spec: SnapSpec, protection: Protection): Snap {
   start.set('sam', { x: C + s * 5, d: 4.5 })
   start.set('mike', { x: C - s * 0.5, d: 5 })
   start.set('will', { x: C - s * 4.5, d: 4.5 })
-  const cbDepth = man ? (spec.press ? 1.2 : 6) : coverage === 'cover2' ? 5 : 7
+  const cbDepth = man && spec.press ? 1.2 : rule.cornerDepth
   const over = (i: number | undefined, fallback: number): Pt => {
     if (i == null) return { x: fallback, d: cbDepth }
     const x = (offense[i] as Runner).start.x
@@ -167,79 +181,76 @@ export function buildSnap(spec: SnapSpec, protection: Protection): Snap {
     start.set('fs', { x: C - s * 6, d: 6 })
   }
 
-  // Jobs after the snap.
+  // Jobs after the snap, straight from the coverage rules.
   const roles = new Map<string, Role>()
-  const zone = (deep: boolean, dx: number, d: number, radius: number, carry?: number): Role => ({
-    kind: 'zone',
-    deep,
-    at: { x: C + dx, d },
-    radius,
-    ...(carry != null ? { carry } : {}),
-  })
-  const cbStrong = s === 1 ? 'cb_r' : 'cb_l'
-  const cbWeak = s === 1 ? 'cb_l' : 'cb_r'
+  const zone = (name: ZoneName): Role => {
+    const mark: Landmark = LANDMARKS[name]
+    const carry = mark.carry == null ? undefined : (mark.dx > 0 ? strongSide : weakSide)[1]
+    return {
+      kind: 'zone',
+      deep: mark.deep,
+      at: { x: C + s * mark.dx, d: mark.d },
+      radius: mark.radius,
+      squeeze: mark.squeeze === true,
+      width: mark.width ?? 1,
+      ...(carry != null ? { carry } : {}),
+    }
+  }
+  const idOf: Record<Spot, string> = {
+    cbStrong: s === 1 ? 'cb_r' : 'cb_l',
+    cbWeak: s === 1 ? 'cb_l' : 'cb_r',
+    ss: 'ss',
+    fs: 'fs',
+    sam: 'sam',
+    mike: 'mike',
+    will: 'will',
+  }
   const blitzers: string[] = []
-  const hole = zone(false, 0, 7, 6)
+  const hole = zone('hole')
+  const lag = (id: string) => (id.startsWith('cb') ? 0.28 : id === 'ss' || id === 'fs' ? 0.34 : 0.4)
+  // Off coverage keeps a cushion over the receiver that closes as the route goes on, so a
+  // route that stops short of it is open before the defender can drive on it.
+  const manOn = (id: string, target: number): Role => {
+    const gap = (start.get(id) as Pt).d - (offense[target] as Runner).start.d
+    return { kind: 'man', target, lag: lag(id), cushion: Math.max(0, gap - 1) }
+  }
 
+  // Fixed jobs first: zones, and man on #1 and #2. A man defender with nobody at that
+  // number joins the ones who take whoever is left.
+  const free: { id: string; extra: 'rush' | 'robber' }[] = []
+  const rest: { id: string; extra: 'rush' | 'robber' }[] = []
+  const restExtra = Object.values(rule.jobs).find(
+    (job): job is Extract<typeof job, { man: 'rest' }> => 'man' in job && job.man === 'rest',
+  )?.extra
+  for (const [spot, job] of Object.entries(rule.jobs) as [Spot, (typeof rule.jobs)[Spot]][]) {
+    const id = idOf[spot]
+    if ('zone' in job) roles.set(id, zone(job.zone))
+    else if (job.man === 'rest') rest.push({ id, extra: job.extra })
+    else {
+      const target = (job.side === 'strong' ? strongSide : weakSide)[job.man - 1]
+      if (target == null) free.push({ id, extra: restExtra ?? 'robber' })
+      else roles.set(id, manOn(id, target))
+    }
+  }
   if (man) {
-    const fixed: [string, number | undefined][] = [
-      [cbStrong, strongSide[0]],
-      [cbWeak, weakSide[0]],
-      ['ss', strongSide[1]],
-      ['will', weakSide[1]],
-    ]
+    const left = [...free, ...rest]
     const targets = [strongSide[2], weakSide[2], rbIndex].filter((i): i is number => i != null)
-    const pool = coverage === 'cover0' ? ['sam', 'mike', 'fs'] : ['sam', 'mike']
-    const lag = (id: string) =>
-      id.startsWith('cb') ? 0.28 : id === 'ss' || id === 'fs' ? 0.34 : 0.4
-    const free: string[] = []
-    for (const [id, target] of fixed) {
-      if (target == null) free.push(id)
-      else roles.set(id, { kind: 'man', target, lag: lag(id) })
-    }
-    const rest = [...free, ...pool]
     for (const target of targets) {
-      const id = rest.shift()
-      if (id == null) break
+      const next = left.shift()
+      if (next == null) break
       // A man defender whose back stays in to block sits in the hole instead.
-      roles.set(id, target === rbIndex && backIn ? hole : { kind: 'man', target, lag: lag(id) })
+      roles.set(next.id, target === rbIndex && backIn ? hole : manOn(next.id, target))
     }
-    if (coverage === 'cover1') {
-      roles.set('fs', zone(true, 0, 18, 14))
-      const robber = rest.shift()
-      if (robber != null) {
-        if (spec.blitz) blitzers.push(robber)
-        else roles.set(robber, hole)
-      }
+    let robbed = false
+    for (const { id, extra } of left) {
+      if (extra === 'rush') blitzers.push(id)
+      else if (!robbed && blitzing) {
+        blitzers.push(id)
+        robbed = true
+      } else roles.set(id, hole)
     }
-    blitzers.push(...rest)
-  } else {
-    if (coverage === 'cover2') {
-      roles.set(cbStrong, zone(false, s * 15, 5, 6))
-      roles.set(cbWeak, zone(false, -s * 15, 5, 6))
-      roles.set('ss', zone(true, s * 12, 19, 12))
-      roles.set('fs', zone(true, -s * 12, 19, 12))
-      roles.set('sam', zone(false, s * 9, 10, 6))
-      roles.set('will', zone(false, -s * 9, 10, 6))
-      roles.set('mike', zone(false, 0, 10, 5))
-    } else if (coverage === 'cover3') {
-      roles.set(cbStrong, zone(true, s * 17, 17, 9))
-      roles.set(cbWeak, zone(true, -s * 17, 17, 9))
-      roles.set('fs', zone(true, 0, 18, 9))
-      roles.set('ss', zone(false, s * 13, 7, 6))
-      roles.set('sam', zone(false, s * 5, 9, 5))
-      roles.set('mike', zone(false, -s * 4, 9, 5))
-      roles.set('will', zone(false, -s * 13, 7, 6))
-    } else {
-      roles.set(cbStrong, zone(true, s * 17, 15, 8))
-      roles.set(cbWeak, zone(true, -s * 17, 15, 8))
-      roles.set('ss', zone(true, s * 7, 13, 7, strongSide[1]))
-      roles.set('fs', zone(true, -s * 7, 13, 7, weakSide[1]))
-      roles.set('sam', zone(false, s * 13, 6, 6))
-      roles.set('will', zone(false, -s * 13, 6, 6))
-      roles.set('mike', zone(false, 0, 10, 5))
-    }
-    if (spec.blitz) blitzers.push(spec.blitzStrong ? 'sam' : 'will')
+  } else if (blitzing && rule.blitzer != null) {
+    blitzers.push(idOf[spec.blitzStrong ? rule.blitzer.strong : rule.blitzer.weak])
   }
 
   // Blitzers who show it walk up into the line before the snap.
@@ -345,8 +356,8 @@ export function buildSnap(spec: SnapSpec, protection: Protection): Snap {
       const lagged = at(role.target, Math.max(0, t - role.lag))
       const now = at(role.target, t)
       const inside = now.x > C ? -0.6 : 0.6
-      const cushion = here.d - now.d > 3 && t < 0.8 ? 0.6 : 0
-      return { x: lagged.x + inside, d: lagged.d + cushion }
+      const cushion = Math.max(0, role.cushion - CLOSE * t)
+      return { x: lagged.x + inside, d: Math.max(lagged.d, now.d + cushion) }
     }
     if (role.kind === 'rush') return here
     const land = role.at
@@ -361,7 +372,7 @@ export function buildSnap(spec: SnapSpec, protection: Protection): Snap {
       if (i === rbIndex && backIn) return
       const r = at(i, t)
       if (role.deep) {
-        if (r.d < 9 || Math.abs(r.x - land.x) > role.radius + 2) return
+        if (r.d < 12 || Math.abs(r.x - land.x) > role.radius + 2) return
         if (r.d > bestScore) {
           bestScore = r.d
           best = r
@@ -370,8 +381,10 @@ export function buildSnap(spec: SnapSpec, protection: Protection): Snap {
         if (r.d > land.d + 7 || r.d < -2) return
         const gap = dist(r, land)
         if (gap > role.radius + 4) return
-        if (-gap > bestScore) {
-          bestScore = -gap
+        // A flat defender takes the shallowest threat; a hook defender the nearest.
+        const score = role.squeeze ? -r.d - gap * 0.1 : -gap
+        if (score > bestScore) {
+          bestScore = score
           best = r
         }
       }
@@ -380,8 +393,13 @@ export function buildSnap(spec: SnapSpec, protection: Protection): Snap {
     if (best == null) return land
     const r: Pt = best
     const lateral = Math.max(-role.radius, Math.min(role.radius, r.x - land.x))
-    if (role.deep) return { x: land.x + lateral * 0.35, d: Math.max(land.d - 1, r.d + 3) }
-    return { x: land.x + lateral, d: Math.min(land.d + 3, Math.max(2, r.d - 1.2)) }
+    // Deep defenders stay on top of a vertical in their zone and work toward it.
+    if (role.deep) return { x: land.x + lateral * role.width, d: Math.max(land.d - 1, r.d + 3) }
+    // Flat defenders squeeze down on the route in front of them; hook and curl defenders
+    // keep their depth and wall it off, so the window in front of them stays open.
+    if (role.squeeze)
+      return { x: land.x + lateral, d: Math.min(land.d + 3, Math.max(2, r.d - 1.2)) }
+    return { x: land.x + lateral, d: Math.max(land.d - 2, Math.min(land.d + 3, r.d + 2.5)) }
   }
 
   const eligible = offense
@@ -455,14 +473,14 @@ export interface Outcome {
 }
 
 const BULLET = { base: 0.05, speed: 24, peak: 1.2 }
-const TOUCH = { base: 0.15, speed: 17, peak: 6 }
+const TOUCH = { base: 0.15, speed: 19, peak: 6 }
 
 export function ballHeight(type: ThrowType, u: number): number {
   const peak = type === 'bullet' ? BULLET.peak : TOUCH.peak
   return 2 + 4 * peak * u * (1 - u)
 }
 
-/** Lead the receiver: where he will be when the ball gets there. */
+/** Lead the receiver: where the receiver will be when the ball gets there. */
 export function planFlight(snap: Snap, target: number, type: ThrowType, t0: number): Flight {
   const from = qbAt(t0)
   const k = type === 'bullet' ? BULLET : TOUCH
@@ -475,7 +493,7 @@ export function planFlight(snap: Snap, target: number, type: ThrowType, t0: numb
   return { from, to, t0, T, type, target }
 }
 
-/** Where defender k is once the ball is in the air: after a beat, he breaks on the catch spot. */
+/** Where defender k is once the ball is in the air: after a beat, the defender breaks on the catch spot. */
 export function reactAt(snap: Snap, k: number, flight: Flight, t: number): Pt {
   const def = snap.defense[k] as Defender
   const r = react(snap, k)
@@ -492,7 +510,7 @@ const BREAK = 0.92
 
 /**
  * How many yards the defender is short of the catch spot when the ball gets there;
- * negative means he is there first. The man defender on the target keeps trailing him.
+ * negative means the defender is there first. The man defender on the target keeps trailing.
  */
 function room(snap: Snap, k: number, flight: Flight): number {
   const def = snap.defense[k] as Defender
@@ -504,7 +522,7 @@ function room(snap: Snap, k: number, flight: Flight): number {
   return dist(from, flight.to) - SPEED[def.pos] * BREAK * Math.max(0, flight.T - r)
 }
 
-/** The defender is between the QB and the catch spot, so he can catch it, not just knock it down. */
+/** The defender is between the QB and the catch spot, so the defender can catch it, not just knock it down. */
 function undercuts(snap: Snap, k: number, flight: Flight): boolean {
   const at = defenderAt(snap, k, flight.t0 + react(snap, k))
   const len = dist(flight.from, flight.to) || 1
@@ -517,7 +535,9 @@ function undercuts(snap: Snap, k: number, flight: Flight): boolean {
 
 /** Man defenders watch their own receiver, so they are slower to break on a throw elsewhere. */
 function react(snap: Snap, k: number): number {
-  return (snap.defense[k] as Defender).role.kind === 'man' ? REACT_MAN : REACT
+  const role = (snap.defense[k] as Defender).role
+  if (role.kind === 'man') return REACT_MAN
+  return role.kind === 'zone' && role.deep ? REACT_DEEP : REACT
 }
 
 export function resolveThrow(snap: Snap, target: number, type: ThrowType, t0: number): Outcome {
@@ -553,7 +573,11 @@ export function resolveThrow(snap: Snap, target: number, type: ThrowType, t0: nu
     }
   }
   const air = dist(flight.from, flight.to)
-  const needed = type === 'bullet' && air > 24 ? 1.8 : 0.6
+  // Deep balls need more room: the defender has time to find it, and a long ball is
+  // harder to place. Past MAX_AIR it is out of reach.
+  if (air > MAX_AIR) return { result: 'breakup', yards: 0, flight, by: closest }
+  const needed =
+    type === 'bullet' ? 0.6 + Math.max(0, air - 24) * 0.1 : 0.6 + Math.max(0, air - 25) * 0.04
   if (space < -2 && undercuts(snap, closest, flight)) {
     return { result: 'pick', yards: 0, flight, by: closest }
   }
@@ -566,6 +590,9 @@ export function resolveThrow(snap: Snap, target: number, type: ThrowType, t0: nu
     by: null,
   }
 }
+
+/** The longest throw the game allows, in yards of air. */
+const MAX_AIR = 50
 
 export const SACK_YARDS = -7
 
