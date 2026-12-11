@@ -712,6 +712,35 @@ export type Database = {
         }
         Relationships: []
       }
+      daily_read_days: {
+        Row: {
+          day: string
+          player: string
+          targets: string[]
+          points: number[]
+          created_at: string
+        }
+        Insert: {
+          day: string
+          player: string
+          targets: string[]
+          points: number[]
+        }
+        Update: Record<string, never>
+        Relationships: []
+      }
+      daily_read_stats: {
+        Row: {
+          day: string
+          players: number
+          points_sum: number
+          histogram: Json
+          snaps: Json
+        }
+        Insert: Record<string, never>
+        Update: Record<string, never>
+        Relationships: []
+      }
       play_read_keys: {
         Row: {
           play_id: string

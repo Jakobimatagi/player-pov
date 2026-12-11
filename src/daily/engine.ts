@@ -33,6 +33,8 @@ export interface SnapSpec {
   press: boolean
   down: number
   distance: number
+  /** Yards to the goal line. Older snaps have none and play from midfield. */
+  toGoal?: number
 }
 
 export type DefPos = 'DL' | 'LB' | 'CB' | 'S'

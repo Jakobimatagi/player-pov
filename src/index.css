@@ -53,6 +53,15 @@
   --turf-light: oklch(0.475 0.097 149);
   --chalk: oklch(1 0 0);
   --shadow: oklch(0 0 0);
+  /* The Daily Read's five score buckets: read, timing, ball, eyes, first down. */
+  --bucket-read: oklch(0.78 0.17 148);
+  --bucket-timing: oklch(0.74 0.13 240);
+  --bucket-ball: oklch(0.8 0.15 75);
+  --bucket-eyes: oklch(0.78 0.12 190);
+  --bucket-first: oklch(0.7 0.16 305);
+  /* Day medals: gold is the theme gold, plus silver and bronze. */
+  --medal-silver: oklch(0.82 0.015 250);
+  --medal-bronze: oklch(0.68 0.11 55);
   --chart-1: oklch(0.73 0.18 50);
   --chart-2: oklch(0.85 0.15 88);
   --chart-3: oklch(0.77 0.12 235);
@@ -155,6 +164,13 @@
   --turf-light: oklch(0.63 0.12 148);
   --chalk: oklch(1 0 0);
   --shadow: oklch(0.2 0.035 258);
+  --bucket-read: oklch(0.52 0.14 150);
+  --bucket-timing: oklch(0.52 0.15 245);
+  --bucket-ball: oklch(0.6 0.14 70);
+  --bucket-eyes: oklch(0.55 0.1 195);
+  --bucket-first: oklch(0.5 0.17 305);
+  --medal-silver: oklch(0.6 0.015 250);
+  --medal-bronze: oklch(0.55 0.11 55);
   --chart-1: oklch(0.6 0.19 45);
   --chart-2: oklch(0.72 0.15 85);
   --chart-3: oklch(0.58 0.15 245);
@@ -195,6 +211,13 @@
   --color-turf-light: var(--turf-light);
   --color-chalk: var(--chalk);
   --color-shadow: var(--shadow);
+  --color-bucket-read: var(--bucket-read);
+  --color-bucket-timing: var(--bucket-timing);
+  --color-bucket-ball: var(--bucket-ball);
+  --color-bucket-eyes: var(--bucket-eyes);
+  --color-bucket-first: var(--bucket-first);
+  --color-medal-silver: var(--medal-silver);
+  --color-medal-bronze: var(--medal-bronze);
   --color-sidebar-ring: var(--sidebar-ring);
   --color-sidebar-border: var(--sidebar-border);
   --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
