@@ -54,7 +54,17 @@ export type DefPos = 'DL' | 'LB' | 'CB' | 'S'
 
 export type Role =
   | { kind: 'rush'; free: boolean; arrive: number }
-  | { kind: 'man'; target: number; lag: number; cushion: number }
+  | {
+      kind: 'man'
+      target: number
+      lag: number
+      cushion: number
+      /**
+       * A pressed corner turns and runs with the release, playing where the receiver is
+       * headed. A break back to the ball leaves the corner a step past it.
+       */
+      press?: boolean
+    }
   | {
       kind: 'zone'
       deep: boolean
@@ -103,6 +113,15 @@ const REACT_MAN = 0.6
 const REACT_DEEP = 0.4
 /** How fast an off man defender closes the cushion, yards a second. */
 const CLOSE = 2
+/**
+ * A pressed corner who runs with the receiver keeps going for this long after he sees the
+ * receiver stop, and ends up this many yards past the break before he can drive back on it.
+ */
+const PRESS_PLANT = 0.5
+const PRESS_OVERRUN = 1.5
+const PRESS_STEP = 0.05
+/** How far a receiver has to come back toward the ball before it counts as a break. */
+const PRESS_BREAK = 0.2
 
 const SPEED: Record<DefPos, number> = { DL: 5.4, LB: 6.4, CB: 7.1, S: 7.0 }
 
@@ -178,6 +197,8 @@ export function buildSnap(spec: SnapSpec, protection: Protection): Snap {
   start.set('mike', { x: C - s * 0.5, d: 5 })
   start.set('will', { x: C - s * 4.5, d: 4.5 })
   const cbDepth = man && spec.press ? 1.2 : rule.cornerDepth
+  // Played days keep the old press, where the corner shadowed every step and won every break.
+  const pressing = man && spec.press && spec.bounded === true
   const over = (i: number | undefined, fallback: number): Pt => {
     if (i == null) return { x: fallback, d: cbDepth }
     const x = (offense[i] as Runner).start.x
@@ -229,7 +250,8 @@ export function buildSnap(spec: SnapSpec, protection: Protection): Snap {
   // route that stops short of it is open before the defender can drive on it.
   const manOn = (id: string, target: number): Role => {
     const gap = (start.get(id) as Pt).d - (offense[target] as Runner).start.d
-    return { kind: 'man', target, lag: lag(id), cushion: Math.max(0, gap - 1) }
+    const role: Role = { kind: 'man', target, lag: lag(id), cushion: Math.max(0, gap - 1) }
+    return pressing && id.startsWith('cb') ? { ...role, press: true } : role
   }
 
   // Fixed jobs first: zones, and man on #1 and #2. A man defender with nobody at that
@@ -376,7 +398,18 @@ export function buildSnap(spec: SnapSpec, protection: Protection): Snap {
       const now = at(role.target, t)
       const inside = now.x > C ? -0.6 : 0.6
       const cushion = Math.max(0, role.cushion - CLOSE * t)
-      return { x: lagged.x + inside, d: Math.max(lagged.d, now.d + cushion) }
+      const d = Math.max(lagged.d, now.d + cushion)
+      if (role.press !== true) return { x: lagged.x + inside, d }
+      // A pressed corner runs with the receiver's hips turned upfield. When the receiver
+      // stops and comes back to the ball, the corner sees it a beat late and needs a moment
+      // to plant, so he is still a step past the break while the receiver comes back.
+      const seen = Math.max(0, t - role.lag)
+      let peak = lagged.d
+      for (let back = PRESS_STEP; back <= PRESS_PLANT; back += PRESS_STEP) {
+        peak = Math.max(peak, at(role.target, Math.max(0, seen - back)).d)
+      }
+      if (peak - lagged.d < PRESS_BREAK) return { x: lagged.x + inside, d }
+      return { x: lagged.x + inside, d: Math.max(d, peak + PRESS_OVERRUN) }
     }
     if (role.kind === 'rush') return here
     const land = role.at

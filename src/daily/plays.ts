@@ -313,6 +313,9 @@ export interface Runner {
    * out of room slides along it. Left out on an open field.
    */
   path?: Pt[]
+  /** Yards into the route as drawn where he reaches the end line, and the same spot on path. */
+  capFrom?: number
+  pathFrom?: number
 }
 
 export function conceptById(id: string): Concept {
@@ -389,38 +392,57 @@ export function buildOffense(concept: Concept, mirror: boolean, endLine?: number
     const last = (points[n - 1] as Pt | undefined) ?? start
     const prev = n > 1 ? (points[n - 2] as Pt) : start
     const leg = Math.hypot(last.x - prev.x, last.d - prev.d) || 1
+    const ux = (last.x - prev.x) / leg
+    const ud = (last.d - prev.d) / leg
+    const edge = ux > 0 ? FIELD_W - 2 : 2
+    // Run on the same way, then straight up the sideline once it stops him going wider.
+    const wide = ux === 0 ? Infinity : (edge - last.x) / ux
     const on = stop
       ? []
-      : [
-          {
-            x: last.x + ((last.x - prev.x) / leg) * RUN_ON,
-            d: last.d + ((last.d - prev.d) / leg) * RUN_ON,
-          },
-        ]
+      : wide < RUN_ON
+        ? [
+            { x: edge, d: last.d + ud * wide },
+            { x: edge, d: last.d + ud * wide + (RUN_ON - wide) },
+          ]
+        : [{ x: last.x + ux * RUN_ON, d: last.d + ud * RUN_ON }]
+    // Until he gets to the end line he runs the route exactly as he would on an open field.
+    const capFrom = yardsTo(runner, cap)
+    if (capFrom == null) return runner
+    const path = capRoute(start, [...points, ...on], cap, outside)
     return {
       ...runner,
       points: capRoute(start, points, cap, outside),
-      path: capRoute(start, [...points, ...on], cap, outside),
+      path,
+      capFrom,
+      pathFrom: pathTo(start, path, cap),
     }
   })
 }
 
 /** Where a receiver is t seconds after the snap. */
 export function runnerAt(runner: Runner, t: number): Pt {
-  let left = Math.max(0, t - 0.12) * runner.speed
-  let from = runner.start
-  if (runner.path != null) {
-    for (const to of runner.path) {
-      const leg = Math.hypot(to.x - from.x, to.d - from.d)
-      if (left <= leg) {
-        const u = leg === 0 ? 0 : left / leg
-        return { x: from.x + (to.x - from.x) * u, d: from.d + (to.d - from.d) * u }
-      }
-      left -= leg
-      from = to
-    }
-    return from
+  const left = Math.max(0, t - 0.12) * runner.speed
+  if (runner.path == null || runner.capFrom == null || left < runner.capFrom) {
+    return alongRoute(runner, left)
   }
+  let rest = left - runner.capFrom + (runner.pathFrom ?? 0)
+  let from = runner.start
+  for (const to of runner.path) {
+    const leg = Math.hypot(to.x - from.x, to.d - from.d)
+    if (rest <= leg) {
+      const u = leg === 0 ? 0 : rest / leg
+      return { x: from.x + (to.x - from.x) * u, d: from.d + (to.d - from.d) * u }
+    }
+    rest -= leg
+    from = to
+  }
+  return from
+}
+
+/** Where a receiver is after running this many yards of his route as drawn. */
+function alongRoute(runner: Runner, run: number): Pt {
+  let left = run
+  let from = runner.start
   for (const to of runner.points) {
     const leg = Math.hypot(to.x - from.x, to.d - from.d)
     if (left <= leg) {
@@ -439,4 +461,41 @@ export function runnerAt(runner: Runner, t: number): Pt {
     x: clampX(from.x + ((from.x - prev.x) / leg) * left),
     d: from.d + ((from.d - prev.d) / leg) * left,
   }
+}
+
+/** How many yards of the drawn route he runs before he reaches this depth, if he ever does. */
+function yardsTo(runner: Runner, depth: number): number | null {
+  let run = 0
+  let from = runner.start
+  for (const to of runner.points) {
+    const leg = Math.hypot(to.x - from.x, to.d - from.d)
+    if (to.d >= depth && to.d > from.d) {
+      return run + (leg * Math.max(0, depth - from.d)) / (to.d - from.d)
+    }
+    run += leg
+    from = to
+  }
+  if (runner.stop) return null
+  // Past the drawn route he keeps going the same way, and gains depth at the same rate
+  // even once the sideline stops him going wider.
+  const n = runner.points.length
+  const prev = n > 1 ? (runner.points[n - 2] as Pt) : runner.start
+  const leg = Math.hypot(from.x - prev.x, from.d - prev.d) || 1
+  const rate = (from.d - prev.d) / leg
+  return rate > 0 ? run + (depth - from.d) / rate : null
+}
+
+/** How far along a path it first gets to this depth. */
+function pathTo(start: Pt, path: readonly Pt[], depth: number): number {
+  let run = 0
+  let from = start
+  for (const to of path) {
+    const leg = Math.hypot(to.x - from.x, to.d - from.d)
+    if (to.d >= depth - 1e-9 && to.d > from.d) {
+      return run + (leg * Math.max(0, depth - from.d)) / (to.d - from.d)
+    }
+    run += leg
+    from = to
+  }
+  return run
 }
