@@ -4,6 +4,7 @@ import {
   dailySnaps,
   dayKey,
   dayNumber,
+  guidedSnap,
   hashSeed,
   practiceSnap,
   previousDay,
@@ -127,10 +128,13 @@ const GUIDED: readonly { coverage: Coverage; tips: CoachTips }[] = [
   },
 ]
 
+/** How many recent practice snaps the next one steers clear of. */
+const PRACTICE_MEMORY = 40
+
 function guidedSpec(n: number): SnapSpec {
   const step = GUIDED[n] ?? GUIDED[0]
   const rng = createRng(hashSeed(`daily-read-2d:guided:${n}`))
-  return { ...practiceSnap(rng, step?.coverage ?? 'cover3'), disguise: false }
+  return { ...guidedSnap(rng, step?.coverage ?? 'cover3'), disguise: false }
 }
 
 function isDone(record: DayRecordV2 | null | undefined): boolean {
@@ -158,6 +162,13 @@ export function DailyGame({ footer }: { footer?: ReactNode }) {
   const [howTo, setHowTo] = useState(false)
   const [stats, setStats] = useState<Record<string, DayStats | null>>({})
   const [rng] = useState(() => createRng(Date.now() >>> 0))
+  // Practice snaps played this visit, so the next one is a play and look not seen lately.
+  const practiced = useRef<SnapSpec[]>([])
+  const nextPractice = useCallback(() => {
+    const spec = practiceSnap(rng, null, practiced.current.slice(-PRACTICE_MEMORY))
+    practiced.current.push(spec)
+    return spec
+  }, [rng])
 
   const statsDay = view.kind === 'play' || view.kind === 'final' ? view.day : today
   useEffect(() => {
@@ -278,7 +289,7 @@ export function DailyGame({ footer }: { footer?: ReactNode }) {
           total={n + 1}
           last={false}
           helmet={helmet}
-          onDone={() => setView({ kind: 'practice', n: n + 1, spec: practiceSnap(rng) })}
+          onDone={() => setView({ kind: 'practice', n: n + 1, spec: nextPractice() })}
         />
       </>
     )
@@ -293,7 +304,7 @@ export function DailyGame({ footer }: { footer?: ReactNode }) {
         stats={late ? null : (stats[view.day] ?? null)}
         canPlayYesterday={view.day === today && canPlay(yesterday, records)}
         onYesterday={() => setView({ kind: 'play', day: yesterday, late: true })}
-        onPractice={() => setView({ kind: 'practice', n: 0, spec: practiceSnap(rng) })}
+        onPractice={() => setView({ kind: 'practice', n: 0, spec: nextPractice() })}
         onLocker={() => setView({ kind: 'locker' })}
         onHome={() =>
           setView(isDone(records[today]) ? { kind: 'final', day: today } : { kind: 'landing' })

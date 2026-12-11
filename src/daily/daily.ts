@@ -61,7 +61,8 @@ export function dayNumber(key: string): number {
   return Math.round((b - a) / 86_400_000) + 1
 }
 
-const SITUATIONS: readonly [number, number][] = [
+/** Downs and distances from the first days, kept so those days replay the same. */
+const SITUATIONS_V1: readonly [number, number][] = [
   [1, 10],
   [2, 7],
   [2, 4],
@@ -69,6 +70,27 @@ const SITUATIONS: readonly [number, number][] = [
   [3, 6],
   [3, 9],
   [2, 12],
+]
+
+const SITUATIONS: readonly [number, number][] = [
+  [1, 10],
+  [1, 5],
+  [1, 15],
+  [2, 2],
+  [2, 4],
+  [2, 7],
+  [2, 10],
+  [2, 12],
+  [3, 1],
+  [3, 3],
+  [3, 5],
+  [3, 6],
+  [3, 8],
+  [3, 9],
+  [3, 12],
+  [3, 15],
+  [4, 2],
+  [4, 5],
 ]
 
 /** How often the generator does each thing, shared with the coverage odds the player sees. */
@@ -83,8 +105,13 @@ export function blitzChance(coverage: Coverage): number {
   return coverage === 'cover1' ? 0.5 : 0.35
 }
 
-function snapFrom(rng: () => number, coverage: Coverage, conceptId: string): SnapSpec {
-  const [down, distance] = pick(rng, SITUATIONS)
+function snapFrom(
+  rng: () => number,
+  coverage: Coverage,
+  conceptId: string,
+  situations: readonly (readonly [number, number])[] = SITUATIONS,
+): SnapSpec {
+  const [down, distance] = pick(rng, situations)
   const blitz = blitzChance(coverage)
   return {
     conceptId,
@@ -101,34 +128,193 @@ function snapFrom(rng: () => number, coverage: Coverage, conceptId: string): Sna
 }
 
 /**
- * The day's five snaps. Everyone gets the same ones: they come only from the date. The
- * first four are four different coverages and the fifth repeats one, so the last call
- * can't be made by counting.
+ * The first day made from the bigger pool of plays and looks, with the repeat guard. Days
+ * before it keep the snaps people already played, so saved days and everyone's numbers for
+ * them stay the same.
  */
-export function dailySnaps(key: string): SnapSpec[] {
+export const POOL_V2_FROM = '2026-12-13'
+
+/** The same play against the same coverage never comes back within this many days. */
+export const REPEAT_DAYS = 14
+
+/** Coverages and plays as they were before the bigger pool, in their old order. */
+const COVERAGES_V1: readonly Coverage[] = [
+  'cover0',
+  'cover1',
+  'cover2',
+  'cover2man',
+  'tampa2',
+  'cover3',
+  'cover4',
+]
+const CONCEPTS_V1 = ['smash', 'stick', 'flood', 'drive', 'verts', 'curl-flat', 'slant-flat']
+
+function dailySnapsV1(key: string): SnapSpec[] {
   const rng = createRng(hashSeed(`daily-read-2d:${key}`))
-  const coverages = shuffle(rng, COVERAGES).slice(0, SNAPS_PER_DAY - 1)
-  coverages.push(pick(rng, COVERAGES))
-  const concepts = shuffle(rng, CONCEPTS)
+  const coverages = shuffle(rng, COVERAGES_V1).slice(0, SNAPS_PER_DAY - 1)
+  coverages.push(pick(rng, COVERAGES_V1))
+  const concepts = shuffle(rng, CONCEPTS_V1)
   // Field position comes from its own seed, so adding it left every day's snaps as they were.
   const field = createRng(hashSeed(`daily-read-2d:field:${key}`))
   return coverages.map((coverage, i) =>
     withFieldPosition(
-      snapFrom(rng, coverage, (concepts[i % concepts.length] ?? CONCEPTS[0])?.id ?? 'smash'),
+      snapFrom(rng, coverage, concepts[i % concepts.length] ?? 'smash', SITUATIONS_V1),
       field,
+      TO_GOAL_V1,
     ),
   )
 }
 
-export function practiceSnap(rng: () => number, only: Coverage | null = null): SnapSpec {
-  return withFieldPosition(snapFrom(rng, only ?? pick(rng, COVERAGES), pick(rng, CONCEPTS).id), rng)
+/** A day's plays and coverages, in order. */
+type DayPlan = { coverage: Coverage; conceptId: string }[]
+
+const pairKey = (conceptId: string, coverage: Coverage) => `${conceptId}|${coverage}`
+
+/** Every day's plan from POOL_V2_FROM on, worked out once and in order, for the guard. */
+const plans: DayPlan[] = []
+/** The last day each play and coverage pair ran, counted from POOL_V2_FROM. */
+const lastSeen = new Map<string, number>()
+
+function addDays(key: string, days: number): string {
+  return new Date(Date.parse(`${key}T00:00:00Z`) + days * 86_400_000).toISOString().slice(0, 10)
+}
+
+/** How many fresh coverage draws a day may try before it settles for the oldest pairs. */
+const PLAN_TRIES = 40
+
+/**
+ * Plays for the day's coverages, one each and all different, with every pair fresh: not
+ * seen for REPEAT_DAYS days. With strict on, a play that ran yesterday sits out too.
+ */
+function assign(
+  coverages: readonly Coverage[],
+  order: readonly string[],
+  fresh: (id: string, coverage: Coverage) => boolean,
+  yesterday: ReadonlySet<string>,
+  strict: boolean,
+): string[] | null {
+  const out: string[] = []
+  const used = new Set<string>()
+  const go = (i: number): boolean => {
+    const coverage = coverages[i]
+    if (coverage == null) return true
+    for (const id of order) {
+      if (used.has(id) || !fresh(id, coverage) || (strict && yesterday.has(id))) continue
+      used.add(id)
+      out.push(id)
+      if (go(i + 1)) return true
+      used.delete(id)
+      out.pop()
+    }
+    return false
+  }
+  return go(0) ? out : null
+}
+
+function planFor(index: number): DayPlan {
+  while (plans.length <= index) {
+    const day = plans.length
+    const rng = createRng(hashSeed(`daily-read-2d:v2:plan:${addDays(POOL_V2_FROM, day)}`))
+    const yesterday = new Set((plans[day - 1] ?? []).map((p) => p.conceptId))
+    const ago = (id: string, coverage: Coverage) =>
+      day - (lastSeen.get(pairKey(id, coverage)) ?? -Infinity)
+    const fresh = (id: string, coverage: Coverage) => ago(id, coverage) > REPEAT_DAYS
+    // A few draws of the day's coverages and play order, tried in turn: first for a plan
+    // where every pair is fresh and no play repeats from yesterday, then for any fresh plan.
+    const draws = Array.from({ length: PLAN_TRIES }, () => {
+      const coverages = shuffle(rng, COVERAGES).slice(0, SNAPS_PER_DAY - 1)
+      coverages.push(pick(rng, COVERAGES))
+      const order = shuffle(
+        rng,
+        CONCEPTS.map((c) => c.id),
+      )
+      return { coverages, order }
+    })
+    let plan: DayPlan | null = null
+    for (const strict of [true, false]) {
+      for (const { coverages, order } of draws) {
+        const ids = assign(coverages, order, fresh, yesterday, strict)
+        if (ids == null) continue
+        plan = coverages.map((coverage, i) => ({ coverage, conceptId: ids[i] ?? 'smash' }))
+        break
+      }
+      if (plan != null) break
+    }
+    const { coverages, order } = draws[0] as (typeof draws)[number]
+    if (plan == null) {
+      // Nothing fresh fits: take the pairs seen longest ago.
+      const used = new Set<string>()
+      plan = coverages.map((coverage) => {
+        const conceptId =
+          order
+            .filter((id) => !used.has(id))
+            .sort((a, b) => ago(b, coverage) - ago(a, coverage))[0] ?? 'smash'
+        used.add(conceptId)
+        return { coverage, conceptId }
+      })
+    }
+    for (const p of plan) lastSeen.set(pairKey(p.conceptId, p.coverage), day)
+    plans.push(plan)
+  }
+  return plans[index] as DayPlan
+}
+
+/**
+ * The day's five snaps. Everyone gets the same ones: they come only from the date. The
+ * first four are four different coverages and the fifth repeats one, so the last call
+ * can't be made by counting. The five plays are all different, the same play never comes
+ * back against the same coverage within REPEAT_DAYS days, and a play run yesterday sits
+ * out today when another one fits.
+ */
+export function dailySnaps(key: string): SnapSpec[] {
+  if (key < POOL_V2_FROM) return dailySnapsV1(key)
+  const plan = planFor(dayNumber(key) - dayNumber(POOL_V2_FROM))
+  const rng = createRng(hashSeed(`daily-read-2d:v2:${key}`))
+  const field = createRng(hashSeed(`daily-read-2d:field:${key}`))
+  return plan.map(({ coverage, conceptId }) =>
+    withFieldPosition(snapFrom(rng, coverage, conceptId), field),
+  )
+}
+
+/**
+ * A practice snap. Pass the snaps already played and it steers clear of the same play
+ * against the same coverage, and of the same play twice in a row, while it can.
+ */
+export function practiceSnap(
+  rng: () => number,
+  only: Coverage | null = null,
+  recent: readonly Pick<SnapSpec, 'conceptId' | 'coverage'>[] = [],
+): SnapSpec {
+  const coverage = only ?? pick(rng, COVERAGES)
+  const seen = new Set(recent.map((r) => pairKey(r.conceptId, r.coverage)))
+  const last = recent[recent.length - 1]?.conceptId
+  const ids = CONCEPTS.map((c) => c.id)
+  const fits = ids.filter((id) => !seen.has(pairKey(id, coverage)) && id !== last)
+  const conceptId = pick(rng, fits.length > 0 ? fits : ids.filter((id) => id !== last))
+  return withFieldPosition(snapFrom(rng, coverage, conceptId), rng)
+}
+
+/**
+ * A snap for the guided first run, from the first pool of plays, so the coaching tips
+ * written for those snaps still fit them.
+ */
+export function guidedSnap(rng: () => number, coverage: Coverage): SnapSpec {
+  const conceptId = pick(rng, CONCEPTS_V1)
+  return withFieldPosition(snapFrom(rng, coverage, conceptId, SITUATIONS_V1), rng, TO_GOAL_V1)
 }
 
 /** Yards to the goal line a snap can start from: some in the red zone, most further out. */
-const TO_GOAL = [11, 14, 17, 21, 26, 32, 38, 45, 52, 60, 68] as const
+const TO_GOAL_V1 = [11, 14, 17, 21, 26, 32, 38, 45, 52, 60, 68] as const
+const TO_GOAL = [
+  9, 11, 13, 14, 17, 19, 21, 24, 26, 29, 32, 35, 38, 41, 45, 48, 52, 56, 60, 64, 68, 72, 77,
+] as const
 
-export function withFieldPosition(spec: SnapSpec, rng: () => number): SnapSpec {
-  const fits = TO_GOAL.filter((yards) => yards >= spec.distance + 4)
+export function withFieldPosition(
+  spec: SnapSpec,
+  rng: () => number,
+  spots: readonly number[] = TO_GOAL,
+): SnapSpec {
+  const fits = spots.filter((yards) => yards >= spec.distance + 4)
   return { ...spec, toGoal: pick(rng, fits.length > 0 ? fits : [60]) }
 }
 

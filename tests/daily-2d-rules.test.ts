@@ -160,7 +160,7 @@ describe('2D Daily Read read rules', () => {
     const misses: string[] = []
     let checked = 0
     for (const concept of CONCEPTS) {
-      for (const coverage of ['cover1', 'cover3', 'cover4'] as const) {
+      for (const coverage of ['cover1', 'cover3', 'cover4', 'cover6'] as const) {
         for (const protection of ['left', 'right'] as Protection[]) {
           const snap = buildSnap(
             spec({ conceptId: concept.id, coverage, blitz: true, blitzStrong: true }),
@@ -198,6 +198,18 @@ describe('2D Daily Read read rules', () => {
     expect(route('verts', answer('verts', 'cover3'))).toBe('seam')
     // Curl flat against Cover 2: the curl behind the squatting corner.
     expect(route('curl-flat', answer('curl-flat', 'cover2'))).toBe('curl')
+    // Mesh against Cover 1: the crossers rub the defenders chasing them.
+    expect(['shallow', 'cross']).toContain(route('mesh', answer('mesh', 'cover1')))
+    // Dagger against Cover 3: the dig behind the hook defenders.
+    expect(route('dagger', answer('dagger', 'cover3'))).toBe('dig')
+    // Snag against Cover 3: the flat or the snag off the curl to flat defender.
+    expect(['flat', 'snag']).toContain(route('snag', answer('snag', 'cover3')))
+    // Levels against Cover 3: high and low on the hook defender, the in first.
+    expect(route('levels', answer('levels', 'cover3'))).toBe('in')
+    // Y cross against Cover 3: the cross into the open third.
+    expect(route('y-cross', answer('y-cross', 'cover3'))).toBe('deepCross')
+    // Hitch seam against Cover 3: the corners bail, so the hitch.
+    expect(route('hitch-seam', answer('hitch-seam', 'cover3'))).toBe('hitch')
     // Cover 0: the quick throw.
     for (const concept of CONCEPTS) {
       const slot = answer(concept.id, 'cover0')

@@ -243,6 +243,23 @@ export const COVERAGE_RULES: Record<Coverage, CoverageRule> = {
     canBlitz: true,
     blitzer: { strong: 'sam', weak: 'will' },
   },
+  cover6: {
+    shell: 'two-high',
+    family: 'zone',
+    deep: 3,
+    jobs: {
+      cbStrong: z('deepQuarterStrong'),
+      ss: z('innerQuarterStrong'),
+      sam: z('apexStrong'),
+      cbWeak: z('squatFlatWeak'),
+      fs: z('deepHalfWeak'),
+      mike: z('middleHook'),
+      will: z('hookCurlWeak'),
+    },
+    cornerDepth: 6,
+    canBlitz: true,
+    blitzer: { strong: 'sam', weak: 'will' },
+  },
 }
 
 // ---------------------------------------------------------------- reads
@@ -254,6 +271,13 @@ export interface ReadRule {
   throw: readonly Slot[]
   /** Why, in one sentence a player can learn from. */
   why: string
+  /**
+   * The right throws when the play is flipped, for a coverage that plays its two sides
+   * differently. Cover 6 is quarters to the strength and Cover 2 away from it, and a
+   * 2x2 set has its strength on the right either way, so flipping the play swaps which
+   * routes face which half.
+   */
+  mirror?: readonly Slot[]
 }
 
 export interface ConceptReads {
@@ -304,6 +328,12 @@ export const READ_RULES: Record<string, ConceptReads> = {
         throw: ['X', 'Z'],
         why: 'The corner sinks into a deep quarter and the safety carries the corner route, so the hitch is open.',
       },
+      cover6: {
+        key: 'the corner on each side',
+        throw: ['Z', 'H'],
+        mirror: ['X', 'Y'],
+        why: 'Quarters to the strength: that corner sinks, so the hitch is open. Cover 2 away from it: that corner squats, so the corner route lands behind the corner.',
+      },
     },
   },
   stick: {
@@ -343,6 +373,11 @@ export const READ_RULES: Record<string, ConceptReads> = {
         key: 'the apex defender',
         throw: ['Y', 'H'],
         why: 'The apex defender starts inside and the corner is deep, so the flat is open early; the stick is next if that defender widens.',
+      },
+      cover6: {
+        key: 'the apex defender',
+        throw: ['Y', 'H'],
+        why: 'Trips side is the quarters side: the apex defender starts inside and the corner is deep, so the flat is open early, then the stick.',
       },
     },
   },
@@ -384,6 +419,11 @@ export const READ_RULES: Record<string, ConceptReads> = {
         throw: ['H'],
         why: 'The safety drives on the deep out from the inside quarter, so the flat is the throw underneath.',
       },
+      cover6: {
+        key: 'the apex defender',
+        throw: ['H'],
+        why: 'The trips side plays quarters, so the safety drives on the deep out; the flat is the throw underneath.',
+      },
     },
   },
   drive: {
@@ -423,6 +463,11 @@ export const READ_RULES: Record<string, ConceptReads> = {
         key: 'the inside quarter safety',
         throw: ['H', 'X'],
         why: 'The safety jumps the dig from the inside quarter, so throw the shallow underneath or the curl outside.',
+      },
+      cover6: {
+        key: 'the middle hook defender',
+        throw: ['H', 'X'],
+        why: 'The quarters safety jumps the dig, so throw the shallow under the middle hook defender, or the curl behind the corner on the Cover 2 side.',
       },
     },
   },
@@ -464,6 +509,12 @@ export const READ_RULES: Record<string, ConceptReads> = {
         throw: ['RB', 'H', 'Y'],
         why: 'Four deep match four verticals, so the back is open underneath; take the check down.',
       },
+      cover6: {
+        key: 'the half field safety',
+        throw: ['H'],
+        mirror: ['Y'],
+        why: 'The Cover 2 side has one safety for two verticals, so throw the seam on that side, away from the quarters safeties.',
+      },
     },
   },
   'curl-flat': {
@@ -503,6 +554,12 @@ export const READ_RULES: Record<string, ConceptReads> = {
         key: 'the corner and apex defender',
         throw: ['H', 'Y'],
         why: 'The corner sits on the curl from a deep quarter, so the flat is open.',
+      },
+      cover6: {
+        key: 'the corner on each side',
+        throw: ['Y', 'X'],
+        mirror: ['H', 'Z'],
+        why: 'To the quarters side the corner sits deep on the curl, so the flat is open; to the Cover 2 side the corner squats on the flat, so the curl is open.',
       },
     },
   },
@@ -544,12 +601,296 @@ export const READ_RULES: Record<string, ConceptReads> = {
         throw: ['X', 'Z'],
         why: 'The corner is deep and the apex defender widens to the flat, so the slant is open underneath.',
       },
+      cover6: {
+        key: 'the corner',
+        throw: ['X', 'Z'],
+        why: 'One corner sinks to a deep quarter and the other squats on the flat, and either way the slant gets in behind the flat defender.',
+      },
+    },
+  },
+  mesh: {
+    hot: ['H', 'Y', 'RB'],
+    vs: {
+      cover0: {
+        key: 'nobody deep and a free rusher',
+        throw: ['H', 'Y'],
+        why: 'The two crossers rub past each other and run away from the men on them, and the ball has to come out now.',
+      },
+      cover1: {
+        key: 'the men on the crossers',
+        throw: ['H', 'Y'],
+        why: 'The crossers pick off the defenders chasing them in man, so throw the one coming open away from the free safety.',
+      },
+      cover2: {
+        key: 'the corner',
+        throw: ['Z', 'Y'],
+        why: 'The corner squats on the swing, so the corner route lands behind the corner; if the half safety widens with it, the mesh cross sits under the hook defenders.',
+      },
+      cover2man: {
+        key: 'trail technique under',
+        throw: ['H', 'Y'],
+        why: 'Crossers beat defenders trailing from behind, and the safeties are too deep to help on them.',
+      },
+      tampa2: {
+        key: 'the middle linebacker',
+        throw: ['Y', 'H'],
+        why: 'The middle linebacker runs to the deep middle, so the crossers have the short middle to themselves.',
+      },
+      cover3: {
+        key: 'the hook defenders',
+        throw: ['Y', 'H'],
+        why: 'Four underneath have to pass the crossers along, so the cross settles in the window between the hook defenders.',
+      },
+      cover4: {
+        key: 'the hook defenders',
+        throw: ['H', 'Y'],
+        why: 'Four deep sit back and only three play underneath, so a crosser is open under the hook defenders.',
+      },
+      cover6: {
+        key: 'the hook defenders',
+        throw: ['Y', 'H'],
+        why: 'Three underneath defenders and two crossers through the middle: throw the one past the hook defender.',
+      },
+    },
+  },
+  dagger: {
+    hot: ['H', 'X', 'RB'],
+    vs: {
+      cover0: {
+        key: 'nobody deep and a free rusher',
+        throw: ['H', 'X'],
+        why: 'Pressure is coming free, so throw the flat or the hitch before the rusher gets there.',
+      },
+      cover1: {
+        key: 'the man on #2',
+        throw: ['Y', 'Z'],
+        why: 'The seam runs past a safety or linebacker in man, and the dig breaks inside, away from the outside leverage of the corner.',
+      },
+      cover2: {
+        key: 'the hook defenders',
+        throw: ['Z'],
+        why: 'The seam pulls the middle hook defender deep, so the dig settles behind the hook to curl defender and in front of the half safety.',
+      },
+      cover2man: {
+        key: 'the man on the flat',
+        throw: ['H', 'X'],
+        why: 'Safeties sit on top of the seam and the dig, so take the flat against a linebacker in man or the hitch against a trailing corner.',
+      },
+      tampa2: {
+        key: 'the middle linebacker',
+        throw: ['Z'],
+        why: 'The middle linebacker carries the seam to the deep middle, so the dig opens behind the hook defenders.',
+      },
+      cover3: {
+        key: 'the hook defenders',
+        throw: ['Z', 'Y'],
+        why: 'The seam holds the deep middle safety and the dig sits in the hole behind the hook defenders; if the safety jumps the dig, the seam is open.',
+      },
+      cover4: {
+        key: 'the corner',
+        throw: ['X', 'H'],
+        why: 'The inside quarter safety carries the seam and the corner caps the dig, so take the hitch or the flat on the backside.',
+      },
+      cover6: {
+        key: 'which side plays Cover 2',
+        throw: ['X', 'H'],
+        mirror: ['Z'],
+        why: 'Dagger beats the Cover 2 side, where the dig sits behind the hook to curl defender; against the quarters side the seam is carried and the dig is capped, so work the hitch and flat away from it.',
+      },
+    },
+  },
+  snag: {
+    hot: ['H', 'Z', 'X'],
+    vs: {
+      cover0: {
+        key: 'nobody deep and a free rusher',
+        throw: ['H', 'X'],
+        why: 'Pressure is coming free, so throw the flat or the backside slant right now.',
+      },
+      cover1: {
+        key: 'the man on the flat',
+        throw: ['H', 'Z'],
+        why: 'The bunch makes defenders in man sort through traffic: the flat runs away from the linebacker and the snag turns back on the corner.',
+      },
+      cover2: {
+        key: 'the corner',
+        throw: ['Z'],
+        why: 'The corner squats on the flat and the half safety sits over the corner route, so the snag settles in the window inside the corner.',
+      },
+      cover2man: {
+        key: 'the man on the flat',
+        throw: ['H', 'Z'],
+        why: 'There is no flat help in 2 Man, so the flat outruns the linebacker, and the snag sits down on a trailing defender.',
+      },
+      tampa2: {
+        key: 'the corner',
+        throw: ['Z'],
+        why: 'Same as Cover 2 outside: the corner squats on the flat, so the snag sits inside the corner and under the safety.',
+      },
+      cover3: {
+        key: 'the curl to flat defender',
+        throw: ['H', 'Z'],
+        why: 'One defender for the snag and the flat: if that defender widens with the flat, throw the snag; if the defender sits on the snag, throw the flat.',
+      },
+      cover4: {
+        key: 'the apex defender',
+        throw: ['H'],
+        why: 'The corner is deep and the apex defender starts inside, so the flat is open early; the snag runs into the apex defender and the safety.',
+      },
+      cover6: {
+        key: 'the apex defender',
+        throw: ['H'],
+        why: 'The bunch side plays quarters, so read it like Cover 4: the corner is deep and the flat is open early.',
+      },
+    },
+  },
+  'hitch-seam': {
+    hot: ['X', 'Z', 'RB'],
+    vs: {
+      cover0: {
+        key: 'nobody deep and a free rusher',
+        throw: ['X', 'Z'],
+        why: 'No help over the top and pressure coming: take the hitch now against the off corner.',
+      },
+      cover1: {
+        key: 'the free safety',
+        throw: ['X', 'Z'],
+        why: 'The seams run at the free safety, so throw the hitch, which stops in front of a corner playing off.',
+      },
+      cover2: {
+        key: 'the corners',
+        throw: ['X', 'Z'],
+        why: 'With no outside vertical, the half safeties sit on the seams, so throw the hitch on time before the squatting corner gets to it.',
+      },
+      cover2man: {
+        key: 'trail technique under',
+        throw: ['X', 'Z'],
+        why: 'Trailing defenders chase from behind and the safeties sit on the seams, so the hitch stops in front of them.',
+      },
+      tampa2: {
+        key: 'the middle linebacker',
+        throw: ['X', 'Z'],
+        why: 'The middle linebacker runs with a seam and the safeties take the rest, so throw the hitch on time.',
+      },
+      cover3: {
+        key: 'the corner',
+        throw: ['X', 'Z'],
+        why: 'The corners bail to deep thirds, so the hitch is open underneath; the seams hold the deep middle safety.',
+      },
+      cover4: {
+        key: 'the corner',
+        throw: ['X', 'Z'],
+        why: 'The safeties carry the seams and the corners sink to deep quarters, so the hitch is open.',
+      },
+      cover6: {
+        key: 'the corner',
+        throw: ['X', 'Z'],
+        why: 'The safeties sit on the seams on both sides, so the hitch is the throw, on time before the Cover 2 side corner squats.',
+      },
+    },
+  },
+  levels: {
+    hot: ['Y', 'X', 'RB'],
+    vs: {
+      cover0: {
+        key: 'nobody deep and a free rusher',
+        throw: ['X', 'Y'],
+        why: 'Pressure is coming free, so throw the backside hitch or the in, the first routes to break.',
+      },
+      cover1: {
+        key: 'the man on #2',
+        throw: ['Y', 'Z'],
+        why: 'The in and the dig break inside, away from defenders playing outside leverage in man.',
+      },
+      cover2: {
+        key: 'the hook to curl defender',
+        throw: ['Z', 'Y'],
+        why: 'The seam holds the middle hook defender; if the hook to curl defender jumps the in, throw the dig behind it, and if it sinks, throw the in.',
+      },
+      cover2man: {
+        key: 'trail technique under',
+        throw: ['Y', 'X'],
+        why: 'The in breaks away from a defender trailing from behind, and the hitch stops in front of the corner.',
+      },
+      tampa2: {
+        key: 'the middle linebacker',
+        throw: ['Y', 'Z'],
+        why: 'The middle linebacker runs with the seam, so the in and the dig have the middle underneath.',
+      },
+      cover3: {
+        key: 'the hook defender',
+        throw: ['Y', 'Z'],
+        why: 'High and low on the hook defender: if it sits on the in, throw the dig behind it; if it sinks, throw the in.',
+      },
+      cover4: {
+        key: 'the inside quarter safety',
+        throw: ['Y', 'X'],
+        why: 'The safety carries the seam and the corner caps the dig, so the in is open underneath, with the backside hitch next.',
+      },
+      cover6: {
+        key: 'the inside quarter safety',
+        throw: ['Y'],
+        why: 'The trips side plays quarters, so the dig is capped and the in is open underneath; the backside hitch faces a squatting corner.',
+      },
+    },
+  },
+  'y-cross': {
+    hot: ['H', 'RB'],
+    vs: {
+      cover0: {
+        key: 'nobody deep and a free rusher',
+        throw: ['H', 'RB'],
+        why: 'Pressure is coming free and the cross takes too long, so throw the flat now.',
+      },
+      cover1: {
+        key: 'the man on the Y',
+        throw: ['Y', 'H'],
+        why: 'The deep cross runs away from the safety in man, all the way across the field.',
+      },
+      cover2: {
+        key: 'the weak hook defender',
+        throw: ['Y', 'H'],
+        why: 'The cross runs behind the linebackers and under the half safety; if the hook to curl defender sinks under it, the flat is open.',
+      },
+      cover2man: {
+        key: 'the man on the flat',
+        throw: ['H', 'Y'],
+        why: 'The flat runs away from a linebacker in man with no flat help; the cross is next if the safety stays high.',
+      },
+      tampa2: {
+        key: 'the middle linebacker',
+        throw: ['H', 'Y'],
+        why: 'The middle linebacker drops under the cross, so take the flat underneath; throw the cross only once it clears.',
+      },
+      cover3: {
+        key: 'the curl to flat defender',
+        throw: ['Y', 'H'],
+        why: 'The go clears the corner and the post holds the middle safety, so the cross lands in the open third; if the curl to flat defender sinks, throw the flat.',
+      },
+      cover4: {
+        key: 'the apex defender',
+        throw: ['H'],
+        why: 'Four deep sit on top of the cross, so the flat is the throw underneath.',
+      },
+      cover6: {
+        key: 'the flat defender',
+        throw: ['H', 'Y'],
+        why: 'The cross runs toward the Cover 2 side with the flat under it: throw the flat if the corner sits deep, or the cross if the corner squats.',
+      },
     },
   },
 }
 
-/** The read for this snap: the hot throw when a rusher is free, otherwise the coverage read. */
-export function readFor(conceptId: string, coverage: Coverage, freeRusher: boolean): ReadRule {
+/**
+ * The read for this snap: the hot throw when a rusher is free, otherwise the coverage read,
+ * with the flipped answer when the play is mirrored and the coverage cares which side is which.
+ */
+export function readFor(
+  conceptId: string,
+  coverage: Coverage,
+  freeRusher: boolean,
+  mirror = false,
+): ReadRule {
   const reads = READ_RULES[conceptId] ?? READ_RULES.smash
   if (reads == null) throw new Error('no read rules')
   if (freeRusher && coverage !== 'cover0') {
@@ -559,5 +900,6 @@ export function readFor(conceptId: string, coverage: Coverage, freeRusher: boole
       why: 'A rusher came free, so the ball has to come out now to the quick route, before the rusher gets there.',
     }
   }
-  return reads.vs[coverage]
+  const rule = reads.vs[coverage]
+  return mirror && rule.mirror != null ? { ...rule, throw: rule.mirror } : rule
 }
