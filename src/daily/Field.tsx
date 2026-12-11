@@ -59,6 +59,10 @@ export interface FieldProps {
   callouts?: readonly Callout[]
   /** Where defenders are, when they have broken on a thrown ball. */
   defenderPos?: (k: number) => Pt
+  /** Where offensive players are, when one is running after the catch. */
+  offensePos?: (i: number) => Pt
+  /** The quarterback is on the turf after a sack. */
+  qbDown?: boolean
   /** Before the snap: a Snap button on the field under the quarterback. */
   onSnap?: () => void
   /** The quarterback's look, from the locker. */
@@ -161,6 +165,8 @@ export function Field({
   separation,
   callouts = [],
   defenderPos,
+  offensePos,
+  qbDown = false,
   helmet,
   onSnap,
   highlight = [],
@@ -446,27 +452,41 @@ export function Field({
           strokeOpacity={0.9}
         />
       )}
-      <circle
-        cx={qb.x}
-        cy={sy(qb.d)}
-        r={kp}
-        className={cx(look.fill, look.stroke)}
-        strokeWidth={0.25}
-      />
-      <text
-        x={qb.x}
-        y={sy(qb.d)}
-        textAnchor="middle"
-        dominantBaseline="central"
-        fontSize={1.1 * kp}
-        fontWeight={800}
-        className="pointer-events-none fill-primary-foreground"
-      >
-        Q
-      </text>
+      {qbDown ? (
+        // Sacked: flat on the turf.
+        <ellipse
+          cx={qb.x}
+          cy={sy(qb.d)}
+          rx={1.5 * kp}
+          ry={0.6 * kp}
+          className={cx(look.fill, 'stroke-destructive')}
+          strokeWidth={0.3}
+        />
+      ) : (
+        <>
+          <circle
+            cx={qb.x}
+            cy={sy(qb.d)}
+            r={kp}
+            className={cx(look.fill, look.stroke)}
+            strokeWidth={0.25}
+          />
+          <text
+            x={qb.x}
+            y={sy(qb.d)}
+            textAnchor="middle"
+            dominantBaseline="central"
+            fontSize={1.1 * kp}
+            fontWeight={800}
+            className="pointer-events-none fill-primary-foreground"
+          >
+            Q
+          </text>
+        </>
+      )}
 
       {snap.offense.map((runner, i) => {
-        const at = offenseAt(snap, i, t)
+        const at = offensePos?.(i) ?? offenseAt(snap, i, t)
         const n = snap.eligible.indexOf(i)
         const sep = separation?.(i) ?? null
         const picked = selected === i

@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { spotText } from './daily'
-import { ballHeight, defenderAt, lineSnap, offenseAt, qbAt, reactAt, type SnapSpec } from './engine'
+import { lineSnap, qbAt, type SnapSpec } from './engine'
 import { type Arc, type Callout, Field } from './Field'
-import { COVERAGE_NAME, lerp, type Pt } from './field'
+import { COVERAGE_NAME, type Pt } from './field'
 import { catchSpot, type Grade, gradeSnap, separation, type SnapChoice, throwTo } from './grade'
 import { GradePanel, TeachTape } from './GradePanel'
 import {
@@ -17,6 +17,7 @@ import {
   teachSteps,
 } from './teach'
 import { conceptById, ROUTES } from './plays'
+import { frameAt, playEnd, resultSpot } from './replay'
 import type { SnapStats } from './results'
 import { cx } from './cx'
 import { Card, Chip, KeyCap, PillButton } from './ui'
@@ -69,11 +70,7 @@ export function SnapRound({
 
   const flight = grade?.outcome.flight ?? null
   const release = grade?.at ?? snap.pressureT
-  const end = flight
-    ? flight.t0 + flight.T + 0.7
-    : grade?.outcome.result === 'sack'
-      ? snap.pressureT + 0.6
-      : release + 0.5
+  const end = grade == null ? snap.pressureT : playEnd(snap, grade)
 
   const finish = useCallback(
     (play: SnapChoice['play']) => {
@@ -82,7 +79,8 @@ export function SnapRound({
       const made: SnapChoice = { play }
       setChoice(made)
       setGrade(gradeSnap(snap, made))
-      setPhase(play.kind === 'throw' ? 'flight' : 'graded')
+      // A throw or a throwaway plays out on the field; a sack is already over.
+      setPhase(play.kind === 'sack' ? 'graded' : 'flight')
     },
     [snap],
   )
@@ -216,29 +214,14 @@ export function SnapRound({
         ? (step?.t ?? (grade?.outcome.result === 'sack' ? snap.pressureT : release))
         : t
   const moving = phase === 'flight' || phase === 'replay'
-  const inAir = moving && flight != null && shown > flight.t0
-  const defenderPos =
-    inAir && flight != null ? (k: number) => reactAt(snap, k, flight, shown) : undefined
-
-  let ball: { at: Pt; h: number } | null = null
-  const thrownAway = grade?.outcome.result === 'away' && shown >= release
-  if (phase !== 'presnap' && phase !== 'graded' && !thrownAway) {
+  // While the play runs out, every player and the ball follow the result: see replay.ts.
+  const frame = moving && grade != null ? frameAt(snap, grade, shown) : null
+  let ball: { at: Pt; h: number } | null = frame?.ball ?? null
+  if (phase === 'live') {
     const qb = qbAt(shown)
     ball = { at: { x: qb.x + 0.6, d: qb.d + 0.3 }, h: 2 }
-    if (flight != null && shown > flight.t0) {
-      const u = Math.min(1, (shown - flight.t0) / flight.T)
-      ball = { at: lerp(flight.from, flight.to, u), h: ballHeight(flight.type, u) }
-      if (u >= 1) {
-        const out = grade?.outcome
-        ball =
-          out?.result === 'complete'
-            ? { at: offenseAt(snap, flight.target, shown), h: 2 }
-            : out?.result === 'pick' && out.by != null
-              ? { at: defenderAt(snap, out.by, flight.t0 + flight.T), h: 2 }
-              : { at: flight.to, h: 0.3 }
-      }
-    }
   }
+  const sacked = grade?.outcome.result === 'sack' && shown >= snap.pressureT
 
   const arcs: Arc[] = []
   const callouts: Callout[] = []
@@ -254,7 +237,7 @@ export function SnapRound({
     if (step == null) {
       const out = grade.outcome.result
       callouts.push({
-        at: flight?.to ?? qbAt(release),
+        at: resultSpot(snap, grade),
         text: resultWords(grade),
         tone: out === 'complete' ? 'good' : out === 'pick' || out === 'sack' ? 'bad' : 'neutral',
       })
@@ -267,7 +250,7 @@ export function SnapRound({
       : phase === 'live'
         ? { text: 'Live', tone: 'live' as const }
         : moving
-          ? { text: "Ball's out", tone: 'neutral' as const }
+          ? { text: phase === 'replay' ? 'Replay' : "Ball's out", tone: 'neutral' as const }
           : {
               text:
                 COVERAGE_NAME[spec.coverage] + (spec.disguise ? ', rotated after the snap' : ''),
@@ -307,7 +290,9 @@ export function SnapRound({
             onTarget={phase === 'live' ? throwAt : undefined}
             selected={null}
             ball={ball}
-            defenderPos={defenderPos}
+            defenderPos={frame?.defense}
+            offensePos={frame?.offense}
+            qbDown={frame?.qbDown ?? sacked}
             zones={phase === 'graded' && (step == null || step.zones)}
             manLines={phase === 'graded' && step?.zones === true}
             deepRings={step?.deep === true}
