@@ -1,5 +1,14 @@
 import { toGoalOf } from './daily'
-import { ballHeight, defenderAt, type Flight, offenseAt, qbAt, reactAt, type Snap } from './engine'
+import {
+  ballHeight,
+  defenderAt,
+  endLineOf,
+  type Flight,
+  offenseAt,
+  qbAt,
+  reactAt,
+  type Snap,
+} from './engine'
 import { dist, FIELD_W, lerp, type Pt } from './field'
 import type { Grade } from './grade'
 
@@ -100,7 +109,7 @@ function makePlan(snap: Snap, grade: Grade): Plan {
     const left = wide.x < FIELD_W / 2
     const to = {
       x: left ? -OUT_OF_BOUNDS : FIELD_W + OUT_OF_BOUNDS,
-      d: Math.min(20, Math.max(4, wide.d + 3)),
+      d: Math.min(awayDepth(snap), Math.max(4, wide.d + 3)),
     }
     return { kind: 'away', at, from, to, T: AWAY_BASE + dist(from, to) / AWAY_SPEED }
   }
@@ -109,7 +118,15 @@ function makePlan(snap: Snap, grade: Grade): Plan {
 
   if (out.result === 'complete') {
     const toGoal = toGoalOf(snap.spec)
-    const end = { x: flight.to.x, d: grade.td ? toGoal + 1.5 : grade.yards }
+    // A catch in the end zone is a touchdown where it is caught; one short of it runs in.
+    const end = {
+      x: flight.to.x,
+      d: !grade.td
+        ? grade.yards
+        : flight.to.d >= toGoal
+          ? flight.to.d
+          : Math.min(toGoal + 1.5, deepest(snap)),
+    }
     const run = Math.max(0.3, Math.abs(end.d - flight.to.d) / YAC_SPEED)
     let tackler: number | null = null
     let near = Infinity
@@ -148,6 +165,17 @@ function makePlan(snap: Snap, grade: Grade): Plan {
 }
 
 /** When the replay of this snap is over. */
+/** The deepest a runner can go: a yard inside the end line, or anywhere on an open field. */
+function deepest(snap: Snap): number {
+  const end = endLineOf(snap.spec)
+  return end == null ? Infinity : end - 1
+}
+
+/** A ball thrown away lands out of bounds, short of the end line when there is one. */
+function awayDepth(snap: Snap): number {
+  return Math.min(20, deepest(snap))
+}
+
 export function playEnd(snap: Snap, grade: Grade): number {
   const plan = planOf(snap, grade)
   switch (plan.kind) {

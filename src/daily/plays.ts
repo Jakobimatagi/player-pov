@@ -308,6 +308,11 @@ export interface Runner {
   stop: boolean
   /** +1 when the receiver's outside is the offense's right. */
   side: 1 | -1
+  /**
+   * The route as run near the goal line: a yard inside the end line, a receiver who runs
+   * out of room slides along it. Left out on an open field.
+   */
+  path?: Pt[]
 }
 
 export function conceptById(id: string): Concept {
@@ -318,7 +323,44 @@ export function conceptById(id: string): Concept {
 
 const clampX = (x: number) => Math.min(FIELD_W - 2, Math.max(2, x))
 
-export function buildOffense(concept: Concept, mirror: boolean): Runner[] {
+/** How far inside the end line a receiver stays, so the catch is in bounds. */
+export const END_LINE_ROOM = 1
+
+/** Yards a route keeps going past its drawn end, so a receiver never runs out of path. */
+const RUN_ON = 60
+
+/**
+ * Bend a route to the end line. Below the line it runs as drawn. A receiver who gets there
+ * runs along it instead: the way the route was already heading if it was breaking across,
+ * otherwise toward his own sideline, the back line fade. A route that comes back down
+ * comes back from wherever he got to.
+ */
+export function capRoute(start: Pt, points: readonly Pt[], cap: number, side: 1 | -1): Pt[] {
+  const out: Pt[] = []
+  let from = start
+  let cur = { ...start }
+  for (const to of points) {
+    const dx = to.x - from.x
+    const dd = to.d - from.d
+    const len = Math.hypot(dx, dd)
+    const way = Math.abs(dx) > 0.3 * len ? Math.sign(dx) : side
+    if (dd <= 0 || cur.d + dd <= cap) {
+      cur = { x: clampX(cur.x + dx), d: Math.min(cap, cur.d + dd) }
+    } else {
+      const u = cur.d >= cap ? 0 : (cap - cur.d) / dd
+      if (u > 0) {
+        cur = { x: clampX(cur.x + dx * u), d: cap }
+        out.push(cur)
+      }
+      cur = { x: clampX(cur.x + way * len * (1 - u)), d: cap }
+    }
+    out.push(cur)
+    from = to
+  }
+  return out
+}
+
+export function buildOffense(concept: Concept, mirror: boolean, endLine?: number): Runner[] {
   const spots: Record<Slot, Pt> = FORMATIONS[concept.formation]
   return SLOTS.map((slot) => {
     const at = spots[slot]
@@ -327,17 +369,38 @@ export function buildOffense(concept: Concept, mirror: boolean): Runner[] {
       slot === 'RB' ? ((concept.rbDir * (mirror ? -1 : 1)) as 1 | -1) : start.x > CENTER ? 1 : -1
     const route = concept.routes[slot]
     const def: RouteDef = ROUTES[route]
-    return {
+    const points = def.legs.map(([lat, depth]) => ({
+      x: clampX(start.x + lat * outside),
+      d: start.d + depth,
+    }))
+    const stop = def.stop === true
+    const runner: Runner = {
       slot,
       route,
       start,
-      points: def.legs.map(([lat, depth]) => ({
-        x: clampX(start.x + lat * outside),
-        d: start.d + depth,
-      })),
+      points,
       speed: SPEED[slot],
-      stop: def.stop === true,
+      stop,
       side: outside,
+    }
+    if (endLine == null) return runner
+    const cap = endLine - END_LINE_ROOM
+    const n = points.length
+    const last = (points[n - 1] as Pt | undefined) ?? start
+    const prev = n > 1 ? (points[n - 2] as Pt) : start
+    const leg = Math.hypot(last.x - prev.x, last.d - prev.d) || 1
+    const on = stop
+      ? []
+      : [
+          {
+            x: last.x + ((last.x - prev.x) / leg) * RUN_ON,
+            d: last.d + ((last.d - prev.d) / leg) * RUN_ON,
+          },
+        ]
+    return {
+      ...runner,
+      points: capRoute(start, points, cap, outside),
+      path: capRoute(start, [...points, ...on], cap, outside),
     }
   })
 }
@@ -346,6 +409,18 @@ export function buildOffense(concept: Concept, mirror: boolean): Runner[] {
 export function runnerAt(runner: Runner, t: number): Pt {
   let left = Math.max(0, t - 0.12) * runner.speed
   let from = runner.start
+  if (runner.path != null) {
+    for (const to of runner.path) {
+      const leg = Math.hypot(to.x - from.x, to.d - from.d)
+      if (left <= leg) {
+        const u = leg === 0 ? 0 : left / leg
+        return { x: from.x + (to.x - from.x) * u, d: from.d + (to.d - from.d) * u }
+      }
+      left -= leg
+      from = to
+    }
+    return from
+  }
   for (const to of runner.points) {
     const leg = Math.hypot(to.x - from.x, to.d - from.d)
     if (left <= leg) {

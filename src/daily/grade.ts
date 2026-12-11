@@ -302,7 +302,11 @@ export function gradeSnap(snap: Snap, choice: SnapChoice): Grade {
     : {
         points: 0,
         max: 40,
-        why: complete ? `${yards} yards, needed ${spec.distance}` : 'Short of the sticks',
+        why: !complete
+          ? 'Short of the sticks'
+          : spec.distance >= toGoal
+            ? `${yards} yards, short of the goal line`
+            : `${yards} yards, needed ${spec.distance}`,
       }
 
   const buckets = { read: readScore, timing, first: firstScore }

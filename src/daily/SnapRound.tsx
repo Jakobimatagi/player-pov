@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { spotText } from './daily'
+import { distanceText, goalToGo, spotText } from './daily'
 import { lineSnap, qbAt, type SnapSpec } from './engine'
 import { type Arc, type Callout, Field } from './Field'
 import { COVERAGE_NAME, type Pt } from './field'
@@ -314,7 +314,7 @@ export function SnapRound({
                 Snap {index + 1}/{total}
               </Chip>
               <Chip>
-                {ordinal(spec.down)} &amp; {spec.distance}
+                {ordinal(spec.down)} &amp; {distanceText(spec)}
               </Chip>
               <Chip>{spotText(spec)}</Chip>
             </div>
@@ -423,19 +423,22 @@ export function SnapRound({
           <>
             <Card>
               <p className="font-display text-5xl leading-none font-black tracking-tight">
-                {ordinal(spec.down)} &amp; {spec.distance}
+                {ordinal(spec.down)} &amp; {distanceText(spec)}
               </p>
               <p className="mt-1 text-lg font-semibold">{spotText(spec)}</p>
               <p className="mt-2 text-sm text-muted-foreground">
-                The gold line is the first down. Catch it past there to move the chains.
+                {goalToGo(spec)
+                  ? 'Goal to go: the goal line is the line to gain, and the field ends at the back of the end zone.'
+                  : 'The gold line is the first down. Catch it past there to move the chains.'}
               </p>
               <details className="mt-2 text-sm">
                 <summary className="cursor-pointer font-semibold text-gold">
-                  What does {ordinal(spec.down)} &amp; {spec.distance} mean?
+                  What does {ordinal(spec.down)} &amp; {distanceText(spec)} mean?
                 </summary>
                 <p className="mt-1 text-muted-foreground">
-                  It is {ordinal(spec.down)} down of 4, with {spec.distance} yards to go for a new
-                  set of downs. A catch past the gold line scores the 1st down points.
+                  {goalToGo(spec)
+                    ? `It is ${ordinal(spec.down)} down of 4, and the goal line is ${spec.distance} yards away. There is no 1st down to get short of it, so a touchdown is the only way to move the chains.`
+                    : `It is ${ordinal(spec.down)} down of 4, with ${spec.distance} yards to go for a new set of downs. A catch past the gold line scores the 1st down points.`}
                 </p>
               </details>
               <div className="mt-3 border-t pt-3 text-sm">
