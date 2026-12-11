@@ -104,11 +104,41 @@ export function dailySnaps(key: string): SnapSpec[] {
   const coverages = shuffle(rng, COVERAGES).slice(0, SNAPS_PER_DAY - 1)
   coverages.push(pick(rng, COVERAGES))
   const concepts = shuffle(rng, CONCEPTS)
+  // Field position comes from its own seed, so adding it left every day's snaps as they were.
+  const field = createRng(hashSeed(`daily-read-2d:field:${key}`))
   return coverages.map((coverage, i) =>
-    snapFrom(rng, coverage, (concepts[i % concepts.length] ?? CONCEPTS[0])?.id ?? 'smash'),
+    withFieldPosition(
+      snapFrom(rng, coverage, (concepts[i % concepts.length] ?? CONCEPTS[0])?.id ?? 'smash'),
+      field,
+    ),
   )
 }
 
 export function practiceSnap(rng: () => number, only: Coverage | null = null): SnapSpec {
-  return snapFrom(rng, only ?? pick(rng, COVERAGES), pick(rng, CONCEPTS).id)
+  return withFieldPosition(snapFrom(rng, only ?? pick(rng, COVERAGES), pick(rng, CONCEPTS).id), rng)
+}
+
+/** Yards to the goal line a snap can start from: some in the red zone, most further out. */
+const TO_GOAL = [11, 14, 17, 21, 26, 32, 38, 45, 52, 60, 68] as const
+
+export function withFieldPosition(spec: SnapSpec, rng: () => number): SnapSpec {
+  const fits = TO_GOAL.filter((yards) => yards >= spec.distance + 4)
+  return { ...spec, toGoal: pick(rng, fits.length > 0 ? fits : [60]) }
+}
+
+/** Yards to go to the goal line, with midfield for snaps that never had one. */
+export function toGoalOf(spec: SnapSpec): number {
+  return spec.toGoal ?? 50
+}
+
+/** Where the ball is, the way a broadcast says it: "their 17", "own 35", "midfield". */
+export function spotText(spec: SnapSpec): string {
+  const toGoal = toGoalOf(spec)
+  if (toGoal === 50) return 'Midfield'
+  return toGoal < 50 ? `Their ${toGoal}` : `Own ${100 - toGoal}`
+}
+
+/** The day before, as YYYY-MM-DD. */
+export function previousDay(key: string): string {
+  return new Date(Date.parse(`${key}T00:00:00Z`) - 86_400_000).toISOString().slice(0, 10)
 }
