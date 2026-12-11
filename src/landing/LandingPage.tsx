@@ -1,4 +1,5 @@
 import { Check, Minus } from 'lucide-react'
+import { useEffect } from 'react'
 import { Wordmark } from '@/components/brand/Wordmark'
 import { BRAND } from '@/lib/brand'
 import { CHECKOUT_ENABLED } from '@/lib/checkout'
@@ -133,6 +134,12 @@ const secondary =
   'inline-flex h-11 items-center justify-center rounded-lg border border-border bg-secondary px-5 font-medium text-secondary-foreground hover:bg-accent focus-visible:focus-ring'
 
 export function LandingPage() {
+  // The page renders after the browser's own jump to a #section, so make that jump here.
+  useEffect(() => {
+    const id = window.location.hash.slice(1)
+    if (id !== '') document.getElementById(id)?.scrollIntoView()
+  }, [])
+
   return (
     <div className="min-h-dvh overflow-x-clip bg-background text-foreground">
       <header className="mx-auto flex max-w-6xl items-center justify-between px-4 py-4 sm:px-6">
