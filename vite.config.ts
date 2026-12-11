@@ -53,6 +53,15 @@ export default defineConfig({
   // ES module workers keep dynamic imports as separate chunks, so the detection worker loads
   // ONNX Runtime only when it is first initialised (issue #101).
   worker: { format: 'es' },
+  // Two pages: the app, and the public Daily Read game at /daily with its own link preview.
+  build: {
+    rollupOptions: {
+      input: {
+        main: fileURLToPath(new URL('./index.html', import.meta.url)),
+        daily: fileURLToPath(new URL('./daily/index.html', import.meta.url)),
+      },
+    },
+  },
   resolve: {
     alias: { '@': fileURLToPath(new URL('./src', import.meta.url)) },
   },

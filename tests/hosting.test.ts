@@ -9,11 +9,15 @@ function read(path: string) {
 }
 
 describe('hosting', () => {
-  it('rewrites every path to the SPA shell', () => {
+  it('serves the Daily Read page at /daily and rewrites every other path to the SPA shell', () => {
     const vercel = JSON.parse(read('../vercel.json')) as {
       rewrites: { source: string; destination: string }[]
     }
-    expect(vercel.rewrites).toEqual([{ source: '/(.*)', destination: '/index.html' }])
+    expect(vercel.rewrites).toEqual([
+      { source: '/daily', destination: '/daily/index.html' },
+      { source: '/daily/(.*)', destination: '/daily/index.html' },
+      { source: '/(.*)', destination: '/index.html' },
+    ])
   })
 
   it('keeps the free-tier jobs on the documented schedules', () => {

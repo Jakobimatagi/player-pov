@@ -712,6 +712,31 @@ export type Database = {
         }
         Relationships: []
       }
+      play_read_keys: {
+        Row: {
+          play_id: string
+          coverage: string
+          throw_to: string
+          note: string | null
+          team_id: string
+          updated_by: string | null
+          updated_at: string
+        }
+        Insert: {
+          play_id: string
+          coverage: string
+          throw_to: string
+          note?: string | null
+          team_id: string
+          updated_by?: string | null
+          updated_at?: string
+        }
+        Update: {
+          throw_to?: string
+          note?: string | null
+        }
+        Relationships: []
+      }
       position_rule_variants: {
         Row: {
           play_id: string

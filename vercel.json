@@ -1,5 +1,18 @@
 {
   "framework": "vite",
   "outputDirectory": "dist",
-  "rewrites": [{ "source": "/(.*)", "destination": "/index.html" }]
+  "rewrites": [
+    {
+      "source": "/daily",
+      "destination": "/daily/index.html"
+    },
+    {
+      "source": "/daily/(.*)",
+      "destination": "/daily/index.html"
+    },
+    {
+      "source": "/(.*)",
+      "destination": "/index.html"
+    }
+  ]
 }
