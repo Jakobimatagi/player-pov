@@ -3,7 +3,6 @@ import { COVERAGE_LESSON, COVERAGE_NAME } from './field'
 import {
   BUCKETS,
   type Grade,
-  HINT_COST,
   PERFECT,
   PICK_POINTS,
   separationSeries,
@@ -17,7 +16,7 @@ import type { TeachStep } from './teach'
 import { Accordion, Card, Chip, KeyCap, PillButton, ScoreRow, SegmentedBar } from './ui'
 
 /**
- * The grade for one snap: the verdict, the five buckets, the throw that scores 200, and the
+ * The grade for one snap: the verdict, the three buckets, the throw that scores 200, and the
  * film behind it. Everything shown comes from the grader; the "everyone else" line shows only
  * when enough people have played the snap.
  */
@@ -93,9 +92,6 @@ export function GradePanel({
             muted={pick}
           />
         ))}
-        {grade.hinted && !pick && (
-          <p className="text-sm text-warning">Hint used: minus {HINT_COST}.</p>
-        )}
         {grade.checkdown && !pick && (
           <p className="text-xs text-muted-foreground">
             A checkdown tops out at 65, however well it goes.
@@ -111,7 +107,7 @@ export function GradePanel({
       {perfect ? (
         <Card className="border-gold bg-gold/10 text-sm">
           <p className="font-display text-xl font-black text-gold">Perfect 200</p>
-          <p className="mt-1">{grade.youSay}. Right read, right time, right ball.</p>
+          <p className="mt-1">{grade.youSay}. Right read, right time.</p>
         </Card>
       ) : (
         <Card className="text-sm">

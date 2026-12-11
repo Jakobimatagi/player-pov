@@ -71,24 +71,30 @@ const SITUATIONS: readonly [number, number][] = [
   [2, 12],
 ]
 
+/** How often the generator does each thing, shared with the coverage odds the player sees. */
+export const DISGUISE_CHANCE = 0.3
+export const TELL_CHANCE = 0.6
+export const PRESS_CHANCE = 0.5
+
+/** How often a coverage brings one more rusher than usual. */
+export function blitzChance(coverage: Coverage): number {
+  if (coverage === 'cover0') return 1
+  if (!COVERAGE_RULES[coverage].canBlitz) return 0
+  return coverage === 'cover1' ? 0.5 : 0.35
+}
+
 function snapFrom(rng: () => number, coverage: Coverage, conceptId: string): SnapSpec {
   const [down, distance] = pick(rng, SITUATIONS)
+  const blitz = blitzChance(coverage)
   return {
     conceptId,
     mirror: rng() < 0.5,
     coverage,
-    disguise: rng() < 0.3,
-    blitz:
-      coverage === 'cover0'
-        ? true
-        : !COVERAGE_RULES[coverage].canBlitz
-          ? false
-          : coverage === 'cover1'
-            ? rng() < 0.5
-            : rng() < 0.35,
+    disguise: rng() < DISGUISE_CHANCE,
+    blitz: blitz >= 1 ? true : blitz <= 0 ? false : rng() < blitz,
     blitzStrong: rng() < 0.5,
-    tell: rng() < 0.6,
-    press: rng() < 0.5,
+    tell: rng() < TELL_CHANCE,
+    press: rng() < PRESS_CHANCE,
     down,
     distance,
   }

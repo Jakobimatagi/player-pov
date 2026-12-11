@@ -1,43 +1,36 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { spotText } from './daily'
-import {
-  ballHeight,
-  buildSnap,
-  defenderAt,
-  offenseAt,
-  qbAt,
-  reactAt,
-  type SnapSpec,
-} from './engine'
+import { ballHeight, defenderAt, lineSnap, offenseAt, qbAt, reactAt, type SnapSpec } from './engine'
 import { type Arc, type Callout, Field } from './Field'
-import {
-  COVERAGE_NAME,
-  COVERAGES,
-  type Coverage,
-  lerp,
-  PROTECTION_NAME,
-  type Protection,
-  type Pt,
-  type ThrowType,
-} from './field'
-import { betterBall, catchSpot, type Grade, gradeSnap, separation, type SnapChoice } from './grade'
+import { COVERAGE_NAME, lerp, type Pt } from './field'
+import { catchSpot, type Grade, gradeSnap, separation, type SnapChoice, throwTo } from './grade'
 import { GradePanel, TeachTape } from './GradePanel'
-import { couldBe, FORMATION_SAY, lookText, ordinal, resultWords, teachSteps } from './teach'
+import {
+  coverageOdds,
+  type CoverageOdds,
+  FORMATION_SAY,
+  lookOf,
+  lookText,
+  ordinal,
+  pctText,
+  resultWords,
+  teachSteps,
+} from './teach'
 import { conceptById, ROUTES } from './plays'
 import type { SnapStats } from './results'
 import { cx } from './cx'
 import { Card, Chip, KeyCap, PillButton } from './ui'
 
-type Phase = 'presnap' | 'live' | 'paused' | 'flight' | 'graded' | 'replay'
+type Phase = 'presnap' | 'live' | 'flight' | 'graded' | 'replay'
 
 /** Words for the guided snaps, by phase. Missing phases fall back to the usual tips. */
-export type CoachTips = Partial<Record<'presnap' | 'live' | 'paused' | 'graded', string>>
-
-const PROTECTION_KEYS: Record<Protection, string> = { left: 'L', right: 'R', max: 'M' }
+export type CoachTips = Partial<Record<'presnap' | 'live' | 'graded', string>>
 
 /**
- * One snap, from the pre-snap read to the grade. Tap a receiver and the play pauses so you
- * can pick the ball; the checkdown to the back is always a button away.
+ * One snap, one decision. Before the snap: down and distance and the odds on each coverage.
+ * Snap it, watch the read, and tap one receiver. That tap is the throw, with the ball the
+ * quarterback would put on it. The checkdown to the back and the throwaway are the other
+ * two answers, one tap each.
  */
 export function SnapRound({
   spec,
@@ -60,16 +53,15 @@ export function SnapRound({
   onDone: (choice: SnapChoice, grade: Grade) => void
 }) {
   const [phase, setPhase] = useState<Phase>('presnap')
-  const [protection, setProtection] = useState<Protection | null>(null)
-  const [call, setCall] = useState<Coverage | null>(null)
-  const [hinted, setHinted] = useState(false)
   const [t, setT] = useState(0)
-  const [target, setTarget] = useState<number | null>(null)
   const [choice, setChoice] = useState<SnapChoice | null>(null)
   const [grade, setGrade] = useState<Grade | null>(null)
   const [teach, setTeach] = useState<number | null>(null)
-  const snap = useMemo(() => buildSnap(spec, protection ?? 'left'), [spec, protection])
+  const snap = useMemo(() => lineSnap(spec), [spec])
+  const odds = useMemo(() => coverageOdds(lookOf(spec)), [spec])
   const clock = useRef({ start: 0, t: 0 })
+  // Set by the first decision, so a quick second tap in the same frame can't throw again.
+  const decided = useRef(false)
   const concept = conceptById(spec.conceptId)
   const rb = snap.offense.findIndex((r) => r.slot === 'RB')
   const canCheckdown = rb >= 0 && snap.eligible.includes(rb)
@@ -85,55 +77,38 @@ export function SnapRound({
 
   const finish = useCallback(
     (play: SnapChoice['play']) => {
-      if (protection == null) return
-      const made: SnapChoice = { protection, call, hinted, play }
+      if (decided.current) return
+      decided.current = true
+      const made: SnapChoice = { play }
       setChoice(made)
       setGrade(gradeSnap(snap, made))
-      setTarget(null)
       setPhase(play.kind === 'throw' ? 'flight' : 'graded')
     },
-    [protection, call, hinted, snap],
+    [snap],
   )
 
   const startSnap = useCallback(() => {
-    if (phase !== 'presnap' || protection == null) return
+    if (phase !== 'presnap') return
     clock.current = { start: performance.now(), t: 0 }
     setT(0)
     setPhase('live')
-  }, [phase, protection])
+  }, [phase])
 
-  const pause = useCallback(
+  // The one decision. Any of these ends the snap, so a second tap does nothing.
+  const throwAt = useCallback(
     (i: number) => {
-      if (phase !== 'live' && phase !== 'paused') return
-      if (!snap.eligible.includes(i)) return
-      setTarget(i)
-      setPhase('paused')
+      if (phase !== 'live' || !snap.eligible.includes(i)) return
+      finish(throwTo(snap, i, clock.current.t))
     },
-    [phase, snap],
-  )
-
-  const resume = useCallback(() => {
-    clock.current.start = performance.now() - clock.current.t * 1000
-  }, [])
-
-  const throwIt = useCallback(
-    (type: ThrowType) => {
-      if (phase !== 'paused' || target == null) return
-      resume()
-      finish({ kind: 'throw', target, type, at: clock.current.t, checkdown: target === rb })
-    },
-    [phase, target, rb, resume, finish],
+    [phase, snap, finish],
   )
 
   const checkdown = useCallback(() => {
-    if ((phase !== 'live' && phase !== 'paused') || !canCheckdown) return
-    const at = clock.current.t
-    resume()
-    finish({ kind: 'throw', target: rb, type: betterBall(snap, rb, at).type, at, checkdown: true })
-  }, [phase, canCheckdown, rb, snap, resume, finish])
+    if (canCheckdown) throwAt(rb)
+  }, [canCheckdown, rb, throwAt])
 
   const throwAway = useCallback(() => {
-    if (phase !== 'live' && phase !== 'paused') return
+    if (phase !== 'live') return
     finish({ kind: 'away', at: clock.current.t })
   }, [phase, finish])
 
@@ -175,8 +150,8 @@ export function SnapRound({
   }, [phase, snap, end, finish])
 
   const steps = useMemo(
-    () => (grade == null ? [] : teachSteps(snap, grade, lookText(snap), couldBe(snap))),
-    [snap, grade],
+    () => (grade == null ? [] : teachSteps(snap, grade, lookText(snap), odds)),
+    [snap, grade, odds],
   )
 
   // The keyboard, by phase.
@@ -193,22 +168,13 @@ export function SnapRound({
         if (key === ' ') {
           event.preventDefault()
           startSnap()
-        } else if (key === 'l') setProtection('left')
-        else if (key === 'r') setProtection('right')
-        else if (key === 'm') setProtection('max')
-        else if (key === 'h') setHinted(true)
-        else if (/^[1-7]$/.test(key) && !hinted) {
-          const c = COVERAGES[Number(key) - 1]
-          if (c != null) setCall((current) => (current === c ? null : c))
         }
-      } else if (phase === 'live' || phase === 'paused') {
+      } else if (phase === 'live') {
         if (/^[1-4]$/.test(key)) {
           const i = receivers[Number(key) - 1]
-          if (i != null) pause(i)
+          if (i != null) throwAt(i)
         } else if (key === 'c') checkdown()
         else if (key === 'a') throwAway()
-        else if (key === 'b') throwIt('bullet')
-        else if (key === 't') throwIt('touch')
       } else if (phase === 'graded') {
         if (teach != null) {
           if (key === 'arrowright' || key === ' ') {
@@ -229,15 +195,13 @@ export function SnapRound({
     return () => window.removeEventListener('keydown', onKey)
   }, [
     phase,
-    hinted,
     receivers,
     teach,
     steps.length,
     startSnap,
-    pause,
+    throwAt,
     checkdown,
     throwAway,
-    throwIt,
     next,
     replay,
   ])
@@ -302,15 +266,13 @@ export function SnapRound({
       ? { text: lookText(snap), tone: 'neutral' as const }
       : phase === 'live'
         ? { text: 'Live', tone: 'live' as const }
-        : phase === 'paused'
-          ? { text: 'Paused: bullet or touch?', tone: 'gold' as const }
-          : moving
-            ? { text: "Ball's out", tone: 'neutral' as const }
-            : {
-                text:
-                  COVERAGE_NAME[spec.coverage] + (spec.disguise ? ', rotated after the snap' : ''),
-                tone: 'gold' as const,
-              }
+        : moving
+          ? { text: "Ball's out", tone: 'neutral' as const }
+          : {
+              text:
+                COVERAGE_NAME[spec.coverage] + (spec.disguise ? ', rotated after the snap' : ''),
+              tone: 'gold' as const,
+            }
 
   const tip =
     step != null
@@ -318,17 +280,14 @@ export function SnapRound({
       : phase === 'presnap'
         ? (tips?.presnap ??
           (index === 0
-            ? 'Read the safeties, set the protection, call the coverage if you see it, then press Space to snap.'
-            : 'Read the safeties and anyone walking up. Set the protection, call it, then snap it.'))
+            ? 'Know the sticks and the odds on the coverage, then press Space to snap. You get one throw.'
+            : 'Check the sticks and the odds, then snap it.'))
         : phase === 'live'
           ? (tips?.live ??
-            'Receivers come open as they hit the ring at their break. Tap one, or press his number, to pause.')
-          : phase === 'paused'
-            ? (tips?.paused ??
-              'Bullet is fast and flat. Touch puts air under it, over the defender underneath.')
-            : phase === 'graded'
-              ? (tips?.graded ?? null)
-              : null
+            'Receivers come open as they hit the ring at their break. Tap one, or press his number, and the ball is out.')
+          : phase === 'graded'
+            ? (tips?.graded ?? null)
+            : null
 
   const keyGroup: KeyGroup =
     phase === 'presnap' ? 'before' : phase === 'graded' ? 'after' : 'during'
@@ -342,16 +301,16 @@ export function SnapRound({
             t={shown}
             showRoutes={phase === 'presnap' || step?.routes === true}
             pills={phase === 'presnap'}
-            numbers={phase === 'live' || phase === 'paused'}
-            breakRings={phase === 'live' || phase === 'paused' || moving || step?.routes === true}
-            pressure={phase === 'live' || phase === 'paused' ? 1 - shown / snap.pressureT : null}
-            onTarget={phase === 'live' || phase === 'paused' ? pause : undefined}
-            selected={phase === 'paused' ? target : null}
+            numbers={phase === 'live'}
+            breakRings={phase === 'live' || moving || step?.routes === true}
+            pressure={phase === 'live' ? 1 - shown / snap.pressureT : null}
+            onTarget={phase === 'live' ? throwAt : undefined}
+            selected={null}
             ball={ball}
             defenderPos={defenderPos}
             zones={phase === 'graded' && (step == null || step.zones)}
             manLines={phase === 'graded' && step?.zones === true}
-            deepRings={(phase === 'presnap' && hinted) || step?.deep === true}
+            deepRings={step?.deep === true}
             arcs={arcs}
             callouts={callouts}
             separation={
@@ -413,83 +372,16 @@ export function SnapRound({
 
         {phase === 'presnap' && (
           <div className="flex flex-col gap-3">
-            <Group
-              title="Protection"
-              hint="Where the line slides. Leave a blitzer free and he comes clean."
-            >
-              {(['left', 'right', 'max'] as const).map((p) => (
-                <Toggle
-                  key={p}
-                  on={protection === p}
-                  onClick={() => setProtection(p)}
-                  keyHint={PROTECTION_KEYS[p]}
-                >
-                  {PROTECTION_NAME[p]}
-                </Toggle>
-              ))}
-            </Group>
-            <Group title="Call the coverage" hint="The right call is worth 20.">
-              {COVERAGES.map((c, i) => (
-                <Toggle
-                  key={c}
-                  on={call === c}
-                  disabled={hinted}
-                  onClick={() => setCall((current) => (current === c ? null : c))}
-                  keyHint={String(i + 1)}
-                >
-                  {COVERAGE_NAME[c]}
-                </Toggle>
-              ))}
-            </Group>
-            <div className="flex flex-wrap items-center gap-2">
-              <PillButton
-                variant="gold"
-                size="sm"
-                disabled={hinted}
-                onClick={() => setHinted(true)}
-                keyHint="H"
-              >
-                {hinted ? `It's ${COVERAGE_NAME[spec.coverage]}` : 'Hint, costs 50'}
-              </PillButton>
-              {hinted && (
-                <span className="text-xs text-muted-foreground">
-                  The deep defenders are ringed. No points for the call this snap.
-                </span>
-              )}
-            </div>
-            <PillButton
-              size="lg"
-              className="w-full"
-              ring={protection != null}
-              disabled={protection == null}
-              onClick={startSnap}
-              keyHint="Space"
-            >
-              {protection == null ? 'Set the protection first' : 'Snap it'}
+            <OddsCard odds={odds} look={lookText(snap)} />
+            <PillButton size="lg" className="w-full" ring onClick={startSnap} keyHint="Space">
+              Snap it
             </PillButton>
           </div>
         )}
 
-        {(phase === 'live' || phase === 'paused') && (
+        {phase === 'live' && (
           <div className="flex flex-col gap-2">
-            {phase === 'paused' && target != null && (
-              <>
-                <div className="flex flex-wrap items-center gap-2 text-sm">
-                  <span className="text-muted-foreground">Throwing to</span>
-                  <Chip tone="gold">
-                    {snap.offense[target]?.slot} on the{' '}
-                    {ROUTES[snap.offense[target]?.route ?? 'go'].say}
-                  </Chip>
-                  <span className="text-xs text-muted-foreground">
-                    Tap another receiver to switch.
-                  </span>
-                </div>
-                <div className="grid grid-cols-2 gap-2">
-                  <BallCard type="bullet" onClick={() => throwIt('bullet')} />
-                  <BallCard type="touch" onClick={() => throwIt('touch')} />
-                </div>
-              </>
-            )}
+            <p className="text-sm text-muted-foreground">One throw. Tap your man.</p>
             <div className="flex flex-wrap gap-1.5">
               {receivers.map((i, n) => {
                 const runner = snap.offense[i]
@@ -498,11 +390,8 @@ export function SnapRound({
                   <button
                     key={runner.slot}
                     type="button"
-                    onClick={() => pause(i)}
-                    className={cx(
-                      'flex min-w-[4.5rem] flex-col items-start rounded-xl border px-3 py-1.5 text-left focus-visible:focus-ring',
-                      target === i ? 'border-gold bg-gold/10' : 'bg-card hover:bg-accent',
-                    )}
+                    onClick={() => throwAt(i)}
+                    className="flex min-w-[4.5rem] flex-col items-start rounded-xl border bg-card px-3 py-1.5 text-left hover:bg-accent focus-visible:focus-ring"
                   >
                     <span className="flex items-center gap-1.5 text-sm font-bold">
                       {runner.slot} <KeyCap>{n + 1}</KeyCap>
@@ -574,24 +463,11 @@ export function SnapRound({
                 </p>
               </div>
               <div className="mt-3 border-t pt-3 text-sm">
-                <p className="font-semibold">This look can be</p>
-                <div className="mt-1.5 flex flex-wrap gap-1">
-                  {couldBe(snap).map((c) => (
-                    <Chip key={c} tone={hinted && c === spec.coverage ? 'gold' : 'neutral'}>
-                      {COVERAGE_NAME[c]}
-                    </Chip>
-                  ))}
-                </div>
-                <p className="mt-1.5 text-xs text-muted-foreground">
-                  Defenses can rotate after the snap, so the look is a clue, not an answer.
-                </p>
-              </div>
-              <div className="mt-3 border-t pt-3 text-sm">
                 <p className="font-semibold">Their rush</p>
                 <p className="text-muted-foreground">
                   {phase === 'presnap'
                     ? spec.blitz && spec.tell
-                      ? 'Someone is walking up. Expect a fifth rusher and slide to him.'
+                      ? 'Someone is walking up. The line slides to him, so the fifth rusher is picked up.'
                       : 'Four down linemen. Watch for anyone creeping up late.'
                     : snap.freeRushers > 0
                       ? 'A rusher is free. Get it out quick.'
@@ -607,101 +483,47 @@ export function SnapRound({
   )
 }
 
-function Group({
-  title,
-  hint,
-  children,
-}: {
-  title: string
-  hint: string
-  children: React.ReactNode
-}) {
+function OddsCard({ odds, look }: { odds: readonly CoverageOdds[]; look: string }) {
   return (
-    <div className="flex flex-col gap-1.5">
+    <Card className="flex flex-col gap-2 py-3">
       <div className="flex flex-wrap items-baseline justify-between gap-x-2">
         <span className="text-xs font-bold tracking-wide text-muted-foreground uppercase">
-          {title}
+          Coverage odds
         </span>
-        <span className="text-xs text-muted-foreground">{hint}</span>
+        <span className="text-xs text-muted-foreground">{look}</span>
       </div>
-      <div className="flex flex-wrap gap-1.5">{children}</div>
-    </div>
-  )
-}
-
-function Toggle({
-  on,
-  onClick,
-  disabled,
-  keyHint,
-  children,
-}: {
-  on: boolean
-  onClick: () => void
-  disabled?: boolean
-  keyHint: string
-  children: React.ReactNode
-}) {
-  return (
-    <button
-      type="button"
-      aria-pressed={on}
-      disabled={disabled}
-      onClick={onClick}
-      className={cx(
-        'inline-flex h-10 items-center gap-2 rounded-full border px-3.5 text-sm font-semibold focus-visible:focus-ring disabled:opacity-45',
-        on ? 'border-primary bg-primary text-primary-foreground' : 'bg-card hover:bg-accent',
-      )}
-    >
-      {children}
-      <KeyCap>{keyHint}</KeyCap>
-    </button>
-  )
-}
-
-function BallCard({ type, onClick }: { type: ThrowType; onClick: () => void }) {
-  const bullet = type === 'bullet'
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      className="flex flex-col items-start gap-1 rounded-2xl border-2 border-gold/60 bg-card p-4 text-left hover:bg-gold/10 focus-visible:focus-ring"
-    >
-      <span className="flex w-full items-center justify-between">
-        <span className="font-display text-3xl font-black tracking-tight">
-          {bullet ? 'Bullet' : 'Touch'}
-        </span>
-        <KeyCap className="text-sm">{bullet ? 'B' : 'T'}</KeyCap>
-      </span>
-      <svg viewBox="0 0 60 16" className="h-4 w-24 text-gold" aria-hidden>
-        {bullet ? (
-          <path d="M2 12 L56 10" className="fill-none stroke-current" strokeWidth={2} />
-        ) : (
-          <path d="M2 14 Q29 -6 56 12" className="fill-none stroke-current" strokeWidth={2} />
-        )}
-      </svg>
-      <span className="text-sm text-muted-foreground">
-        {bullet
-          ? 'Fast and flat. Beats a defender closing from behind.'
-          : 'Air under it, over the defender underneath.'}
-      </span>
-    </button>
+      <ul className="flex flex-col gap-1">
+        {odds.map((o, n) => (
+          <li
+            key={o.coverage}
+            className="grid grid-cols-[5.5rem_minmax(0,1fr)_3.5rem] items-center gap-2 text-sm"
+          >
+            <span className={cx(n === 0 ? 'font-bold' : 'text-muted-foreground')}>
+              {COVERAGE_NAME[o.coverage]}
+            </span>
+            <span className="h-2 overflow-hidden rounded-full bg-muted">
+              <span
+                className={cx('block h-full rounded-full', n === 0 ? 'bg-gold' : 'bg-primary/60')}
+                style={{ width: `${Math.max(2, o.pct)}%` }}
+              />
+            </span>
+            <span className="text-right tabular-nums">{pctText(o.pct)}</span>
+          </li>
+        ))}
+      </ul>
+      <p className="text-xs text-muted-foreground">
+        Defenses can rotate after the snap, so the odds are a clue, not an answer.
+      </p>
+    </Card>
   )
 }
 
 type KeyGroup = 'before' | 'during' | 'after'
 
 const KEYS: Record<KeyGroup, readonly (readonly [string, string])[]> = {
-  before: [
-    ['L R M', 'Set the protection'],
-    ['1 to 7', 'Call the coverage'],
-    ['H', 'Hint, costs 50'],
-    ['Space', 'Snap'],
-  ],
+  before: [['Space', 'Snap']],
   during: [
-    ['1 to 4', 'Pause on a receiver'],
-    ['B', 'Bullet'],
-    ['T', 'Touch'],
+    ['1 to 4', 'Throw to a receiver'],
     ['C', 'Check it down'],
     ['A', 'Throw it away'],
   ],
