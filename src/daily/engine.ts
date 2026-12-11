@@ -485,6 +485,11 @@ export interface Outcome {
   flight: Flight | null
   /** The defender who made the play on the ball, if one did. */
   by: number | null
+  /**
+   * How far along the flight the defender got a hand on it, 0 to 1. A low bullet can be
+   * picked or tipped on the way; anything else is played at the catch spot. Left out means 1.
+   */
+  cut?: number
 }
 
 const BULLET = { base: 0.05, speed: 24, peak: 1.2 }
@@ -564,18 +569,20 @@ export function resolveThrow(snap: Snap, target: number, type: ThrowType, t0: nu
 
   // A bullet stays low, so a defender sitting in its path can get a hand on it.
   if (type === 'bullet') {
-    let tipped: number | null = null
+    let tipped: { by: number; cut: number } | null = null
     for (let u = 0.15; u <= 0.86; u += 0.05) {
       const ball = lerp(flight.from, flight.to, u)
       if (dist(ball, flight.to) < 3) break
       for (const k of cover) {
         if (room(snap, k, flight) < 2) continue
         const gap = dist(reactAt(snap, k, flight, t0 + u * flight.T), ball)
-        if (gap < 0.8) return { result: 'pick', yards: 0, flight, by: k }
-        if (gap < 1.3 && tipped == null) tipped = k
+        if (gap < 0.8) return { result: 'pick', yards: 0, flight, by: k, cut: u }
+        if (gap < 1.3 && tipped == null) tipped = { by: k, cut: u }
       }
     }
-    if (tipped != null) return { result: 'tipped', yards: 0, flight, by: tipped }
+    if (tipped != null) {
+      return { result: 'tipped', yards: 0, flight, by: tipped.by, cut: tipped.cut }
+    }
   }
 
   let closest = -1
