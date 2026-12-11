@@ -15,6 +15,8 @@ export const clockState = {
   invalidateRef: { current: (): void => undefined },
   /** `?perf=1` replays the sample instead of stopping at the end. */
   loopRef: { current: false },
+  /** Play the clock last opened. A different play starts over, paused. */
+  playKeyRef: { current: '' },
 }
 
 const MAX_DT = 0.1
@@ -73,4 +75,24 @@ export function earliestWaypoint(times: ArrayLike<number>): number {
 export function pauseKeepingPlace(): void {
   clockState.wasPlayingRef.current = clockState.playingRef.current
   clockState.playingRef.current = false
+}
+
+/**
+ * Open a play on the clock. A play the clock has not seen starts paused at its first
+ * waypoint, whatever the last play was doing. The same play (a remount after a hidden tab
+ * or a lost context) keeps its place.
+ */
+export function openPlayClock(key: string, startT: number, duration: number): void {
+  clockState.durationRef.current = duration
+  clockState.startRef.current = startT
+  if (clockState.playKeyRef.current !== key) {
+    clockState.playKeyRef.current = key
+    clockState.tRef.current = startT
+    clockState.playingRef.current = false
+    clockState.wasPlayingRef.current = false
+    clockState.invalidateRef.current()
+    return
+  }
+  if (clockState.tRef.current < startT) clockState.tRef.current = startT
+  if (clockState.tRef.current > duration) clockState.tRef.current = duration
 }

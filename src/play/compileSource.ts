@@ -35,6 +35,32 @@ interface SnapPoint {
   dy: number
 }
 
+const OFFENSIVE_LINE: ReadonlySet<Position> = new Set<Position>(['LT', 'LG', 'C', 'RG', 'RT'])
+/** A leg pointing more than this far from the side's forward is a backward leg. */
+const BACKWARD_DEGREES = 100
+/** Longest backward leg a player runs still facing forward. Longer is a turn and run. */
+const BACKPEDAL_MAX_YARDS = 10
+
+/**
+ * Quarterbacks drop, linemen pass set and defenders backpedal while still facing the
+ * line. Only these players hold their facing on a backward leg: a receiver coming back
+ * to the ball on a comeback or a curl turns to face where they run.
+ */
+function holdsFacingBackward(team: 'offense' | 'defense', position: Position): boolean {
+  return team === 'defense' || position === 'QB' || OFFENSIVE_LINE.has(position)
+}
+
+/** True when the leg runs back toward the player's own end zone, a short way. */
+function isShortBackwardLeg(leg: Leg, forwardDegrees: number): boolean {
+  const length = Math.hypot(leg.to.dx, leg.to.dy)
+  if (length < 1e-6 || length > BACKPEDAL_MAX_YARDS) return false
+  const heading = (Math.atan2(leg.to.dy, leg.to.dx) * 180) / Math.PI
+  let off = (heading - forwardDegrees) % 360
+  if (off > 180) off -= 360
+  else if (off <= -180) off += 360
+  return Math.abs(off) > BACKWARD_DEGREES
+}
+
 function legDuration(leg: Leg): number {
   if (leg.dur != null) return leg.dur
   if (leg.speed == null || leg.speed <= 0) return 0
@@ -81,12 +107,24 @@ function trackFrom(
   let x = x0
   let y = y0
   let t = 0
+  const forward = team === 'offense' ? 0 : 180
+  const holds = holdsFacingBackward(team, position)
+  // The facing a backward leg keeps: the last one the play set, or the side's forward.
+  let setFace = face ?? forward
   legs.forEach((leg, legIndex) => {
     x += leg.to.dx
     y += leg.to.dy
     t += legDuration(leg)
     const point: Waypoint = { t, x, y }
+    const backward = isShortBackwardLeg(leg, forward)
     if (leg.face != null) point.face = leg.face
+    else if (holds && backward) point.face = setFace
+    if (backward && point.face != null) {
+      // Face the leg's start too, so the sampler holds the facing instead of turning to the travel.
+      const from = waypoints[waypoints.length - 1]
+      if (from != null && from.face == null) from.face = setFace
+    }
+    if (leg.face != null) setFace = leg.face
     if (leg.interp != null) point.interp = leg.interp
     waypoints.push(point)
     sourceMap.push({

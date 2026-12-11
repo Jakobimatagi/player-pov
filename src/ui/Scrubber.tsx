@@ -3,6 +3,7 @@ import { cameraState } from '../camera/cameraState'
 import { beginWarmup, qualityState, setQualityFrozen } from '../gfx/quality'
 import {
   clockState,
+  openPlayClock,
   pauseKeepingPlace,
   replayClock,
   seekClock,
@@ -11,10 +12,13 @@ import {
 import { PLAYBACK_RATES, stepRate } from '../playback/rates'
 
 export function Scrubber({
+  playKey,
   duration,
   startT = 0,
   onFrameloop,
 }: {
+  /** Which play is open. A new one starts paused at its first waypoint. */
+  playKey: string
   duration: number
   startT?: number
   onFrameloop: (mode: 'always' | 'demand' | 'never') => void
@@ -24,10 +28,9 @@ export function Scrubber({
   const [rate, setRate] = useState(1)
 
   useEffect(() => {
-    clockState.durationRef.current = duration
-    clockState.startRef.current = startT
-    if (clockState.tRef.current < startT) clockState.tRef.current = startT
-  }, [duration, startT])
+    // The 100 ms poll below shows the new time and state.
+    openPlayClock(playKey, startT, duration)
+  }, [playKey, duration, startT])
 
   useEffect(() => {
     const id = window.setInterval(() => {

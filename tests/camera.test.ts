@@ -38,6 +38,7 @@ function input(patch: Partial<RigInput> = {}): RigInput {
     prevPlayT: 0,
     mode: 'broadcast',
     attached: -1,
+    povSubject: -1,
     qbIndex: 0,
     count: 1,
     ballX: 35,

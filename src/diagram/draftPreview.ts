@@ -95,7 +95,18 @@ function yardsOf(p: { x: number; y: number }): { dx: number; dy: number } {
   return { dx: round1((LOS_Y - p.y) * VIEW_YARDS), dy: round1((0.5 - p.x) * FIELD_WIDTH) }
 }
 
-function legsFor(token: DPlayer, lines: readonly DLine[]): Leg[] {
+const BLOCK_LINES: ReadonlySet<LineType> = new Set<LineType>(['block', 'segmentedBlock'])
+
+/** True when a leg runs back toward the side's own end zone (more than 100° off forward). */
+function runsBackward(to: { dx: number; dy: number }, forward: number): boolean {
+  const heading = (Math.atan2(to.dy, to.dx) * 180) / Math.PI
+  let off = (heading - forward) % 360
+  if (off > 180) off -= 360
+  else if (off <= -180) off += 360
+  return Math.abs(off) > 100
+}
+
+function legsFor(token: DPlayer, lines: readonly DLine[], forward: number): Leg[] {
   const legs: Leg[] = []
   let at = yardsOf(token)
   for (const line of lines.filter((item) => item.playerId === token.id)) {
@@ -104,7 +115,11 @@ function legsFor(token: DPlayer, lines: readonly DLine[]): Leg[] {
       const to = { dx: round1(next.dx - at.dx), dy: round1(next.dy - at.dy) }
       // A leg too short to take any time would repeat a waypoint's time.
       if (Math.hypot(to.dx, to.dy) < 0.2) continue
-      legs.push({ to, speed: SPEED[line.type] })
+      // A blocker setting back (a back or tight end in pass pro) keeps facing the rush.
+      const face = BLOCK_LINES.has(line.type) && runsBackward(to, forward) ? forward : undefined
+      legs.push(
+        face == null ? { to, speed: SPEED[line.type] } : { to, speed: SPEED[line.type], face },
+      )
       at = next
     }
   }
@@ -128,7 +143,7 @@ function players(d: Diagram, side: PlaySide) {
       color: token.color,
       face: side === 'offense' ? 0 : 180,
       align: yardsOf(token),
-      legs: legsFor(token, d.lines),
+      legs: legsFor(token, d.lines, side === 'offense' ? 0 : 180),
     }
   })
 }

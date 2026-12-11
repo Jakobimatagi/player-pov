@@ -23,6 +23,16 @@ export type PlayInput =
   | { kind: 'id'; playId: string; version?: number; lookId?: string }
   | { kind: 'draft'; key: string }
 
+/**
+ * Which play the viewer has open, for the clock. A switch of scout look keeps the key, so
+ * the same moment can be compared across looks; a different play or draft changes it.
+ */
+export function playClockKey(input: PlayInput): string {
+  if (input.kind === 'id') return `id:${input.playId}`
+  if (input.kind === 'draft') return `draft:${input.key}`
+  return `url:${input.url}`
+}
+
 export function playInputFromLocation(
   search: string,
   params: { playId?: string; draftKey?: string },

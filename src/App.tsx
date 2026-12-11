@@ -24,7 +24,7 @@ import { lookState } from './camera/look'
 import { clockState, earliestWaypoint, pauseKeepingPlace } from './playback/clockState'
 import { useClock } from './playback/useClock'
 import { draftBackTarget, playsBackTarget } from './play/draftBack'
-import { isSavedPlayId, playInputFromLocation, usePlayInput } from './play/usePlay'
+import { isSavedPlayId, playClockKey, playInputFromLocation, usePlayInput } from './play/usePlay'
 import { fieldConfigFromSearch } from './field/fieldConfig'
 import { CameraRig } from './scene/CameraRig'
 import { Field } from './scene/Field'
@@ -335,6 +335,7 @@ export function App() {
         <div className="scrub-row">
           <HopChips play={loaded.play} onFrameloop={onFrameloop} />
           <Scrubber
+            playKey={playClockKey(input)}
             duration={loaded.play.meta.duration}
             startT={earliestWaypoint(loaded.play.wpT)}
             onFrameloop={onFrameloop}
