@@ -59,7 +59,8 @@ export function PillButton({
       )}
     >
       {children}
-      {keyHint != null && <KeyCap>{keyHint}</KeyCap>}
+      {/* Key hints are for keyboards, so a phone doesn't show them. */}
+      {keyHint != null && <KeyCap className="pointer-coarse:hidden">{keyHint}</KeyCap>}
     </button>
   )
 }
@@ -78,17 +79,21 @@ const CHIP: Record<ChipTone, string> = {
 
 export function Chip({
   tone = 'neutral',
+  wrap = false,
   className,
   children,
 }: {
   tone?: ChipTone
+  /** Let long words break onto a second line, on a narrow screen. */
+  wrap?: boolean
   className?: string
   children: ReactNode
 }) {
   return (
     <span
       className={cx(
-        'inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-semibold whitespace-nowrap backdrop-blur-sm',
+        'inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-semibold backdrop-blur-sm',
+        wrap ? 'max-w-full text-balance' : 'whitespace-nowrap',
         CHIP[tone],
         className,
       )}

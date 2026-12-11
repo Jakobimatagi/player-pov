@@ -1,3 +1,4 @@
+import { type RefObject, useEffect, useRef, useState } from 'react'
 import { BRAND } from '../lib/brand'
 import { toGoalOf } from './daily'
 import { defenderAt, linemenAt, offenseAt, qbAt, type Snap } from './engine'
@@ -13,7 +14,8 @@ import { cx } from './cx'
  */
 
 const TOP = 34
-const BOTTOM = -9
+// Room under the quarterback for the snap button.
+const BOTTOM = -12
 const sy = (d: number) => TOP - d
 
 export interface Arc {
@@ -57,6 +59,8 @@ export interface FieldProps {
   callouts?: readonly Callout[]
   /** Where defenders are, when they have broken on a thrown ball. */
   defenderPos?: (k: number) => Pt
+  /** Before the snap: a Snap button on the field under the quarterback. */
+  onSnap?: () => void
   /** The quarterback's look, from the locker. */
   helmet?: string
   /** Mark these receivers, as in the teach tape. */
@@ -158,10 +162,15 @@ export function Field({
   callouts = [],
   defenderPos,
   helmet,
+  onSnap,
   highlight = [],
   className,
   label = 'The field from above. Your offense is at the bottom, moving up.',
 }: FieldProps) {
+  const ref = useRef<SVGSVGElement>(null)
+  const tk = useTextScale(ref)
+  // Players grow less than words, so formations don't bunch up on a phone.
+  const kp = Math.min(tk, 1.3)
   const spec = snap.spec
   const toGoal = toGoalOf(spec)
   const qb = qbAt(t)
@@ -172,7 +181,7 @@ export function Field({
     at: defenderPos?.(k) ?? defenderAt(snap, k, t),
   }))
   const yardLines: { d: number; n: number | null }[] = []
-  for (let d = -5; d <= TOP; d += 5) {
+  for (let d = -10; d <= TOP; d += 5) {
     const fromGoal = toGoal - d
     if (fromGoal <= 0 || fromGoal >= 100) continue
     yardLines.push({ d, n: fromGoal % 10 === 0 ? Math.min(fromGoal, 100 - fromGoal) : null })
@@ -181,14 +190,21 @@ export function Field({
 
   return (
     <svg
+      ref={ref}
       viewBox={`0 0 ${FIELD_W} ${TOP - BOTTOM}`}
-      className={cx('w-full touch-none select-none', className)}
+      // While the play is live a touch is a throw, so the field doesn't scroll. Otherwise it
+      // scrolls like the rest of the page.
+      className={cx(
+        'w-full select-none',
+        onTarget != null ? 'touch-none' : 'touch-manipulation',
+        className,
+      )}
       role="img"
       aria-label={label}
     >
       <rect x={0} y={0} width={FIELD_W} height={TOP - BOTTOM} className="fill-turf" />
       {/* Mowing stripes every five yards. */}
-      {Array.from({ length: 9 }, (_, i) => -10 + i * 5)
+      {Array.from({ length: 10 }, (_, i) => -15 + i * 5)
         .filter((d) => Math.floor(d / 5) % 2 === 0)
         .map((d) => (
           <rect
@@ -433,7 +449,7 @@ export function Field({
       <circle
         cx={qb.x}
         cy={sy(qb.d)}
-        r={1}
+        r={kp}
         className={cx(look.fill, look.stroke)}
         strokeWidth={0.25}
       />
@@ -442,7 +458,7 @@ export function Field({
         y={sy(qb.d)}
         textAnchor="middle"
         dominantBaseline="central"
-        fontSize={1.1}
+        fontSize={1.1 * kp}
         fontWeight={800}
         className="pointer-events-none fill-primary-foreground"
       >
@@ -491,7 +507,7 @@ export function Field({
             <circle
               cx={at.x}
               cy={sy(at.d)}
-              r={1}
+              r={kp}
               className={highlight.includes(i) ? 'fill-gold' : 'fill-primary'}
             />
             <text
@@ -499,7 +515,7 @@ export function Field({
               y={sy(at.d)}
               textAnchor="middle"
               dominantBaseline="central"
-              fontSize={1.1}
+              fontSize={1.1 * kp}
               fontWeight={800}
               className="pointer-events-none fill-primary-foreground"
             >
@@ -507,13 +523,18 @@ export function Field({
             </text>
             {numbers && n >= 0 && (
               <g className="pointer-events-none">
-                <circle cx={at.x + 1.5} cy={sy(at.d) + 1.4} r={0.7} className="fill-background" />
+                <circle
+                  cx={at.x + 1.5 * kp}
+                  cy={sy(at.d) + 1.4 * kp}
+                  r={0.7 * kp}
+                  className="fill-background"
+                />
                 <text
-                  x={at.x + 1.5}
-                  y={sy(at.d) + 1.4}
+                  x={at.x + 1.5 * kp}
+                  y={sy(at.d) + 1.4 * kp}
                   textAnchor="middle"
                   dominantBaseline="central"
-                  fontSize={0.85}
+                  fontSize={0.85 * kp}
                   fontWeight={800}
                   className="fill-foreground"
                 >
@@ -525,7 +546,7 @@ export function Field({
               <circle
                 cx={at.x}
                 cy={sy(at.d)}
-                r={3.2}
+                r={3.2 * kp}
                 fill="transparent"
                 className="cursor-pointer"
                 onPointerDown={() => onTarget(i)}
@@ -542,17 +563,17 @@ export function Field({
           const end = runner.points[runner.points.length - 1] ?? runner.start
           const depth = routeDepth(runner)
           const text = `${runner.slot === 'RB' ? 'C' : n + 1}  ${runner.slot} ${ROUTE_SHORT(runner)}${depth != null ? ` ${depth}` : ''}`
-          const w = text.length * 0.62 + 1.2
+          const w = (text.length * 0.62 + 1.2) * tk
           const x = Math.min(FIELD_W - w / 2 - 0.5, Math.max(w / 2 + 0.5, end.x))
-          const y = sy(Math.min(TOP - 2, Math.max(1.5, end.d))) - 2
+          const y = sy(Math.min(TOP - 2, Math.max(1.5, end.d))) - 2 * tk
           return (
             <g key={`p${i}`} className="pointer-events-none">
               <rect
                 x={x - w / 2}
-                y={y - 0.95}
+                y={y - 0.95 * tk}
                 width={w}
-                height={1.9}
-                rx={0.95}
+                height={1.9 * tk}
+                rx={0.95 * tk}
                 className="fill-background stroke-primary"
                 fillOpacity={0.88}
                 strokeWidth={0.12}
@@ -562,7 +583,7 @@ export function Field({
                 y={y}
                 textAnchor="middle"
                 dominantBaseline="central"
-                fontSize={1.05}
+                fontSize={1.05 * tk}
                 fontWeight={700}
                 className="fill-foreground"
               >
@@ -623,17 +644,17 @@ export function Field({
       )}
 
       {callouts.map((c, i) => {
-        const w = c.text.length * 0.75 + 1.6
+        const w = (c.text.length * 0.75 + 1.6) * tk
         const x = Math.min(FIELD_W - w / 2 - 0.5, Math.max(w / 2 + 0.5, c.at.x))
-        const y = Math.max(1.6, sy(c.at.d) - 3)
+        const y = Math.max(1.6 * tk, sy(c.at.d) - 3)
         return (
           <g key={`c${i}`} className="pointer-events-none">
             <rect
               x={x - w / 2}
-              y={y - 1.2}
+              y={y - 1.2 * tk}
               width={w}
-              height={2.4}
-              rx={1.2}
+              height={2.4 * tk}
+              rx={1.2 * tk}
               className={
                 c.tone === 'good'
                   ? 'fill-success'
@@ -647,7 +668,7 @@ export function Field({
               y={y}
               textAnchor="middle"
               dominantBaseline="central"
-              fontSize={1.3}
+              fontSize={1.3 * tk}
               fontWeight={800}
               className={c.tone === 'neutral' ? 'fill-foreground' : 'fill-background'}
             >
@@ -656,6 +677,8 @@ export function Field({
           </g>
         )
       })}
+
+      {onSnap != null && <SnapButton at={qb} k={tk} onSnap={onSnap} />}
 
       <defs>
         <marker
@@ -671,5 +694,85 @@ export function Field({
         </marker>
       </defs>
     </svg>
+  )
+}
+
+/** Words on the field read at least this many pixels tall, so they hold up on a phone. */
+const MIN_TEXT_PX = 11
+
+/**
+ * How much to grow the field's words and markers. 1 on a laptop; up to 1.5 on a narrow phone,
+ * where a yard is only a few pixels.
+ */
+function useTextScale(ref: RefObject<SVGSVGElement | null>): number {
+  const [k, setK] = useState(1)
+  useEffect(() => {
+    const el = ref.current
+    if (el == null || typeof ResizeObserver === 'undefined') return
+    const observer = new ResizeObserver((entries) => {
+      const box = entries[0]?.contentRect
+      if (box == null || box.width === 0) return
+      const yard = Math.min(box.width / FIELD_W, box.height / (TOP - BOTTOM))
+      const next = Math.min(1.5, Math.max(1, MIN_TEXT_PX / (yard * 1.05)))
+      setK(Math.round(next * 20) / 20)
+    })
+    observer.observe(el)
+    return () => observer.disconnect()
+  }, [ref])
+  return k
+}
+
+/**
+ * The snap, on the field right under the quarterback, so the thumb that snaps it is already
+ * close to the receivers. The tap area runs to the bottom edge and is bigger than it looks.
+ */
+function SnapButton({ at, k, onSnap }: { at: Pt; k: number; onSnap: () => void }) {
+  const w = 11 * k
+  const h = 3.2 * k
+  const cy = Math.min(sy(at.d) + 1.4 * k + h / 2 + 0.6, TOP - BOTTOM - h / 2 - 0.4)
+  return (
+    <g
+      role="button"
+      tabIndex={0}
+      aria-label="Snap the ball"
+      className="cursor-pointer outline-none focus-visible:[&>.snap-face]:stroke-chalk"
+      onClick={onSnap}
+      onKeyDown={(event) => {
+        if (event.key === 'Enter') {
+          event.preventDefault()
+          onSnap()
+        }
+      }}
+    >
+      <rect
+        x={at.x - w / 2 - 3}
+        y={sy(at.d) - 1.5 * k}
+        width={w + 6}
+        height={TOP - BOTTOM - (sy(at.d) - 1.5 * k)}
+        fill="transparent"
+        className="touch-none"
+      />
+      <rect
+        x={at.x - w / 2}
+        y={cy - h / 2}
+        width={w}
+        height={h}
+        rx={h / 2}
+        className="snap-face animate-pulse fill-gold stroke-transparent motion-reduce:animate-none"
+        strokeWidth={0.3}
+      />
+      <text
+        x={at.x}
+        y={cy}
+        textAnchor="middle"
+        dominantBaseline="central"
+        fontSize={1.6 * k}
+        fontWeight={900}
+        letterSpacing={0.25}
+        className="pointer-events-none fill-background"
+      >
+        SNAP
+      </text>
+    </g>
   )
 }
