@@ -313,7 +313,7 @@ export function guidedSnap(rng: () => number, coverage: Coverage): SnapSpec {
 
 /** Yards to the goal line a snap can start from: some in the red zone, most further out. */
 const TO_GOAL_V1 = [11, 14, 17, 21, 26, 32, 38, 45, 52, 60, 68] as const
-const TO_GOAL = [
+export const TO_GOAL = [
   3, 5, 7, 9, 11, 13, 14, 17, 19, 21, 24, 26, 29, 32, 35, 38, 41, 45, 48, 52, 56, 60, 64, 68, 72,
   77,
 ] as const
@@ -353,8 +353,25 @@ export function withFieldPosition(
 }
 
 /** Past this far out, the end line is deeper than any throw in the game. */
-const END_LINE_REACH = 40
+export const END_LINE_REACH = 40
 const READ_TIMES = Array.from({ length: 22 }, (_, i) => 0.6 + i * 0.1)
+
+/**
+ * The spots where the end line takes the right read away on a plain look, by play, coverage
+ * and side ("m" for mirrored). Two deep routes run out of room: verts loses its seams against
+ * two high safeties inside the 10, and smash loses the corner route against Cover 2 and Tampa 2
+ * between the 13 and the 17. A test checks this list against the engine.
+ */
+export const END_LINE_SKIPS: Readonly<Record<string, readonly number[]>> = {
+  'smash:cover2:-': [13, 14, 17],
+  'smash:cover2:m': [13, 14, 17],
+  'smash:tampa2:-': [13, 14, 17],
+  'smash:tampa2:m': [13, 14, 17],
+  'verts:cover2:-': [7, 9],
+  'verts:cover2:m': [7, 9],
+  'verts:cover6:-': [5, 7, 9],
+  'verts:cover6:m': [7, 9],
+}
 
 /**
  * The play's right read still completes from this spot. Near the goal line the end line can
@@ -363,8 +380,25 @@ const READ_TIMES = Array.from({ length: 22 }, (_, i) => 0.6 + i * 0.1)
 export function readHolds(spec: SnapSpec): boolean {
   const end = endLineOf(spec)
   if (end == null || end - 10 > END_LINE_REACH) return true
-  const snap = lineSnap(spec)
-  const rule = readFor(spec.conceptId, spec.coverage, snap.freeRushers > 0, spec.mirror)
+  const skips = END_LINE_SKIPS[`${spec.conceptId}:${spec.coverage}:${spec.mirror ? 'm' : '-'}`]
+  return !skips?.includes(end - 10)
+}
+
+/**
+ * Runs the play from this spot on a plain look (no press, disguise or extra blitz) and says
+ * whether a throw to the right read completes in time. This is what END_LINE_SKIPS is built from.
+ */
+export function readCompletes(spec: SnapSpec): boolean {
+  const plain: SnapSpec = {
+    ...spec,
+    press: false,
+    disguise: false,
+    blitz: false,
+    blitzStrong: true,
+    tell: true,
+  }
+  const snap = lineSnap(plain)
+  const rule = readFor(plain.conceptId, plain.coverage, snap.freeRushers > 0, plain.mirror)
   const before = snap.freeRushers > 0 ? snap.pressureT - 0.3 : 2.8
   const slots = new Set<Slot>(rule.throw)
   for (const target of snap.eligible) {

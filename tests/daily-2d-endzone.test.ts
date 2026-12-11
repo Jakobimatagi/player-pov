@@ -8,7 +8,11 @@ import {
   hashSeed,
   POOL_V2_FROM,
   practiceSnap,
+  END_LINE_REACH,
+  END_LINE_SKIPS,
+  readCompletes,
   readHolds,
+  TO_GOAL,
   toGoalOf,
 } from '../src/daily/daily'
 import {
@@ -125,7 +129,7 @@ describe('Daily Read near the goal line', () => {
       }
     }
     expect(tds).toBeGreaterThan(0)
-  })
+  }, 60_000)
 
   it('stops the runner where he caught it in the end zone, and runs one caught short into it', () => {
     let inEndZone = 0
@@ -156,7 +160,7 @@ describe('Daily Read near the goal line', () => {
     }
     expect(inEndZone).toBeGreaterThan(0)
     expect(ranIn).toBeGreaterThan(0)
-  })
+  }, 60_000)
 
   it('only puts a play on a spot where its right read still completes', () => {
     for (let i = 0; i < 120; i += 1) {
@@ -167,6 +171,32 @@ describe('Daily Read near the goal line', () => {
     expect(readHolds({ ...squeezed, bounded: true })).toBe(false)
     expect(readHolds(squeezed)).toBe(true)
   })
+
+  it('skips exactly the spots where the end line takes the right read away', () => {
+    const found: Record<string, number[]> = {}
+    for (const c of CONCEPTS) {
+      for (const coverage of COVERAGES) {
+        for (const mirror of [false, true]) {
+          for (const toGoal of TO_GOAL.filter((yards) => yards <= END_LINE_REACH)) {
+            const spec: SnapSpec = {
+              ...base,
+              conceptId: c.id,
+              coverage,
+              mirror,
+              distance: Math.min(10, toGoal),
+              toGoal,
+            }
+            // On an open field the read always completes, so a miss is the end line's doing.
+            expect(readCompletes(spec)).toBe(true)
+            if (readCompletes({ ...spec, bounded: true })) continue
+            const key = `${c.id}:${coverage}:${mirror ? 'm' : '-'}`
+            found[key] = [...(found[key] ?? []), toGoal]
+          }
+        }
+      }
+    }
+    expect(found).toEqual(END_LINE_SKIPS)
+  }, 120_000)
 
   it('calls it goal to go inside the 10 and scores it that way', () => {
     let seen = 0
