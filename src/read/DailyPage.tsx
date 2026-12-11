@@ -7,7 +7,10 @@ const quiet =
   'inline-flex h-11 items-center justify-center rounded-lg border bg-card px-3 text-sm font-semibold hover:bg-accent focus-visible:focus-ring'
 
 /**
- * The public game at /daily: no sign-in, its own page so a shared link previews as the
+ * The 3D version of the daily game. Hidden for now: no route serves it, and /daily runs
+ * the 2D game in src/daily. Kept to build on.
+ *
+ * It was the public game at /daily: no sign-in, its own page so a shared link previews as the
  * game. It doubles as a way into the product: the header links to the landing page and
  * signup on every screen, and the score screen ends on a card that does the same with
  * the plans. `/` and `/#plans` show the landing page to visitors (see landing/gate.ts).

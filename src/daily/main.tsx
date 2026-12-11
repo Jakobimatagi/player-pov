@@ -1,4 +1,4 @@
-// Theme first, as in the app, so the game's styles land in the right layer.
+// The 2D Daily Read at /daily. Theme first, as in the app, so its styles land in the right layer.
 import '../index.css'
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
