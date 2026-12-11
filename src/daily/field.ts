@@ -22,6 +22,7 @@ export const COVERAGES = [
   'tampa2',
   'cover3',
   'cover4',
+  'cover6',
 ] as const
 export type Coverage = (typeof COVERAGES)[number]
 
@@ -33,6 +34,7 @@ export const COVERAGE_NAME: Record<Coverage, string> = {
   tampa2: 'Tampa 2',
   cover3: 'Cover 3',
   cover4: 'Cover 4',
+  cover6: 'Cover 6',
 }
 
 /** What each coverage is and where it gives up throws. No dashes: this is player copy. */
@@ -51,6 +53,8 @@ export const COVERAGE_LESSON: Record<Coverage, string> = {
     'Three deep and four underneath. The flats and the windows between the underneath defenders are there before the deep ones close.',
   cover4:
     'Four deep and three underneath, with the safeties reading the #2 receivers. The deep defenders sit back, so the short routes outside are open early.',
+  cover6:
+    'Quarters to the strong side and Cover 2 to the weak side: three deep and four underneath. Read it like Cover 4 to the strength and like Cover 2 away from it.',
 }
 
 export type Shell = 'two-high' | 'one-high' | 'zero'

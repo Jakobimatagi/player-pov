@@ -13,6 +13,7 @@ export function ordinal(n: number): string {
 export const FORMATION_SAY: Record<string, string> = {
   doubles: 'Doubles: two receivers each side',
   trips: 'Trips: three receivers to one side',
+  bunch: 'Bunch: three receivers stacked tight to one side',
 }
 
 /** What the defense gives away before the snap: the safeties, tight corners, a backer walking up. */

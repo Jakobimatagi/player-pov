@@ -130,6 +130,38 @@ export const ROUTES = {
     ],
     say: 'swing',
   },
+  cross: {
+    legs: [
+      [-1, 3],
+      [-12, 6],
+      [-32, 7],
+    ],
+    say: 'mesh cross',
+  },
+  snag: {
+    legs: [
+      [0, 4],
+      [-2.5, 6],
+    ],
+    stop: true,
+    say: 'snag',
+  },
+  in: {
+    legs: [
+      [0, 5.5],
+      [-1, 6],
+      [-24, 6],
+    ],
+    say: 'in',
+  },
+  deepCross: {
+    legs: [
+      [0, 6],
+      [-10, 13],
+      [-36, 15],
+    ],
+    say: 'deep cross',
+  },
 } satisfies Record<string, RouteDef>
 
 export type RouteName = keyof typeof ROUTES
@@ -147,6 +179,13 @@ const FORMATIONS = {
     H: { x: 35, d: -1.2 },
     Y: { x: 40.5, d: -1.2 },
     Z: { x: 48.3, d: -0.5 },
+    RB: { x: CENTER - 2.5, d: -5 },
+  },
+  bunch: {
+    X: { x: 5, d: -0.5 },
+    H: { x: 36.4, d: -1.8 },
+    Y: { x: 39.2, d: -0.5 },
+    Z: { x: 42, d: -1.8 },
     RB: { x: CENTER - 2.5, d: -5 },
   },
 } satisfies Record<string, Record<Slot, Pt>>
@@ -210,6 +249,48 @@ export const CONCEPTS: readonly Concept[] = [
     formation: 'doubles',
     routes: { X: 'slant', H: 'flat', Y: 'flat', Z: 'slant', RB: 'check' },
     rbDir: -1,
+  },
+  {
+    id: 'mesh',
+    name: 'Mesh',
+    formation: 'doubles',
+    routes: { X: 'go', H: 'shallow', Y: 'cross', Z: 'corner', RB: 'swing' },
+    rbDir: 1,
+  },
+  {
+    id: 'dagger',
+    name: 'Dagger',
+    formation: 'doubles',
+    routes: { X: 'hitch', H: 'flat', Y: 'seam', Z: 'dig', RB: 'check' },
+    rbDir: -1,
+  },
+  {
+    id: 'snag',
+    name: 'Snag',
+    formation: 'bunch',
+    routes: { X: 'slant', H: 'flat', Y: 'corner', Z: 'snag', RB: 'check' },
+    rbDir: -1,
+  },
+  {
+    id: 'hitch-seam',
+    name: 'Hitch seam',
+    formation: 'doubles',
+    routes: { X: 'hitch', H: 'seam', Y: 'seam', Z: 'hitch', RB: 'check' },
+    rbDir: -1,
+  },
+  {
+    id: 'levels',
+    name: 'Levels',
+    formation: 'trips',
+    routes: { X: 'hitch', H: 'seam', Y: 'in', Z: 'dig', RB: 'swing' },
+    rbDir: -1,
+  },
+  {
+    id: 'y-cross',
+    name: 'Y cross',
+    formation: 'doubles',
+    routes: { X: 'post', H: 'flat', Y: 'deepCross', Z: 'go', RB: 'check' },
+    rbDir: 1,
   },
 ]
 

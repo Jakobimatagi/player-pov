@@ -79,7 +79,12 @@ export function describeOption(snap: Snap, option: Pick<Option, 'target' | 'type
 
 /** The right throws for this snap that the quarterback actually has, best first. */
 export function rightThrows(snap: Snap): { slots: Slot[]; key: string; why: string } {
-  const rule = readFor(snap.spec.conceptId, snap.spec.coverage, snap.freeRushers > 0)
+  const rule = readFor(
+    snap.spec.conceptId,
+    snap.spec.coverage,
+    snap.freeRushers > 0,
+    snap.spec.mirror,
+  )
   const open = new Set(snap.eligible.map((i) => (snap.offense[i] as Snap['offense'][number]).slot))
   return { slots: rule.throw.filter((slot) => open.has(slot)), key: rule.key, why: rule.why }
 }
