@@ -35,7 +35,20 @@ export interface SnapSpec {
   distance: number
   /** Yards to the goal line. Older snaps have none and play from midfield. */
   toGoal?: number
+  /**
+   * The field ends at the back of the end zone: nobody runs past the end line. Snaps from
+   * before it came in play on an open field, so their saved results stay the same.
+   */
+  bounded?: boolean
 }
+
+/** The end line, ten yards past the goal line, when the snap has one. */
+export function endLineOf(spec: SnapSpec): number | null {
+  return spec.bounded === true && spec.toGoal != null ? spec.toGoal + 10 : null
+}
+
+/** How far inside the end line a defender can stand. */
+const END_LINE_DEFENSE = 0.3
 
 export type DefPos = 'DL' | 'LB' | 'CB' | 'S'
 
@@ -128,7 +141,9 @@ export function flipShell(shell: Shell): Shell {
 }
 
 export function buildSnap(spec: SnapSpec, protection: Protection): Snap {
-  const offense = buildOffense(conceptById(spec.conceptId), spec.mirror)
+  const endLine = endLineOf(spec)
+  const offense = buildOffense(conceptById(spec.conceptId), spec.mirror, endLine ?? undefined)
+  const deepest = endLine == null ? Infinity : endLine - END_LINE_DEFENSE
   const backIn = protection === 'max'
   const rbIndex = offense.findIndex((runner) => runner.slot === 'RB')
 
@@ -291,7 +306,7 @@ export function buildSnap(spec: SnapSpec, protection: Protection): Snap {
 
   const defense: Defender[] = DEFENSE.map((d) => ({
     ...d,
-    start: start.get(d.id) as Pt,
+    start: atMost(start.get(d.id) as Pt, deepest),
     role: roles.get(d.id) as Role,
   }))
   const sacker = defense.findIndex((d) => d.id === sackerId)
@@ -330,6 +345,8 @@ export function buildSnap(spec: SnapSpec, protection: Protection): Snap {
             here.x += (dx / gap) * max
             here.d += (dd / gap) * max
           }
+          // Nobody plays deeper than the end line.
+          if (here.d > deepest) here.d = deepest
         }
       }
       xs[step * n + k] = here.x
@@ -429,6 +446,11 @@ export function buildSnap(spec: SnapSpec, protection: Protection): Snap {
   }
   blockingBack.set(snap, rbBlock)
   return snap
+}
+
+/** The spot, no deeper than d. */
+function atMost(p: Pt, d: number): Pt {
+  return p.d > d ? { x: p.x, d } : p
 }
 
 const blockingBack = new WeakMap<Snap, (t: number) => Pt>()

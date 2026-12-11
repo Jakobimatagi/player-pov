@@ -1,7 +1,7 @@
 import { type RefObject, useEffect, useRef, useState } from 'react'
 import { BRAND } from '../lib/brand'
 import { toGoalOf } from './daily'
-import { defenderAt, linemenAt, offenseAt, qbAt, type Snap } from './engine'
+import { defenderAt, endLineOf, linemenAt, offenseAt, qbAt, type Snap } from './engine'
 import { CENTER, FIELD_W, type Pt } from './field'
 import { ROUTES, type Runner } from './plays'
 import { LANDMARKS } from './rules'
@@ -193,6 +193,10 @@ export function Field({
     yardLines.push({ d, n: fromGoal % 10 === 0 ? Math.min(fromGoal, 100 - fromGoal) : null })
   }
   const goalInView = toGoal <= TOP
+  // The field ends at the back of the end zone; past it is out of bounds.
+  const endLine = endLineOf(spec)
+  const endZoneTop = endLine != null && endLine < TOP ? sy(endLine) : 0
+  const endInView = endZoneTop > 0
 
   return (
     <svg
@@ -227,15 +231,15 @@ export function Field({
         <g>
           <rect
             x={0}
-            y={0}
+            y={endZoneTop}
             width={FIELD_W}
-            height={Math.max(0, sy(toGoal))}
+            height={Math.max(0, sy(toGoal) - endZoneTop)}
             className="fill-primary"
             fillOpacity={0.22}
           />
           <text
             x={CENTER}
-            y={Math.max(2.5, sy(toGoal) - 4)}
+            y={endInView ? (endZoneTop + sy(toGoal)) / 2 : Math.max(2.5, sy(toGoal) - 4)}
             textAnchor="middle"
             dominantBaseline="central"
             fontSize={3}
@@ -253,6 +257,19 @@ export function Field({
             y2={sy(toGoal)}
             className="stroke-chalk"
             strokeWidth={0.3}
+          />
+        </g>
+      )}
+      {endInView && (
+        <g>
+          <rect x={0} y={0} width={FIELD_W} height={endZoneTop} className="fill-background" />
+          <line
+            x1={0}
+            x2={FIELD_W}
+            y1={endZoneTop}
+            y2={endZoneTop}
+            className="stroke-chalk"
+            strokeWidth={0.45}
           />
         </g>
       )}

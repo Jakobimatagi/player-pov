@@ -5,6 +5,7 @@ import {
   dailySnaps,
   practiceSnap,
   createRng,
+  goalToGo,
   spotText,
   toGoalOf,
   withFieldPosition,
@@ -341,18 +342,24 @@ describe('Daily Read day', () => {
     }
   })
 
-  it('puts every daily snap somewhere on the field with room to score', () => {
+  it('puts every daily snap somewhere on the field with room to score, or goal to go', () => {
     for (const key of ['2026-12-11', '2026-12-12', '2027-01-01']) {
       for (const spec of dailySnaps(key)) {
         expect(spec.toGoal).toBeDefined()
-        expect(toGoalOf(spec)).toBeGreaterThanOrEqual(spec.distance + 4)
+        if (goalToGo(spec)) {
+          expect(spec.distance).toBe(toGoalOf(spec))
+          expect(toGoalOf(spec)).toBeLessThanOrEqual(10)
+        } else {
+          expect(toGoalOf(spec)).toBeGreaterThanOrEqual(spec.distance + 4)
+        }
       }
     }
     expect(spotText({ ...base, toGoal: 17 })).toBe('Their 17')
     expect(spotText({ ...base, toGoal: 65 })).toBe('Own 35')
     expect(spotText({ ...base, toGoal: undefined })).toBe('Midfield')
     const rng = createRng(7)
-    expect(withFieldPosition(base, rng).toGoal).toBeGreaterThanOrEqual(14)
+    const placed = withFieldPosition(base, rng)
+    expect(goalToGo(placed) || toGoalOf(placed) >= base.distance + 4).toBe(true)
     expect(practiceSnap(createRng(3)).toGoal).toBeDefined()
   })
 

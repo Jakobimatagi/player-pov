@@ -1,7 +1,7 @@
 import { COVERAGES, type Coverage } from './field'
-import { COVERAGE_RULES } from './rules'
-import { CONCEPTS } from './plays'
-import type { SnapSpec } from './engine'
+import { COVERAGE_RULES, readFor } from './rules'
+import { CONCEPTS, type Slot } from './plays'
+import { endLineOf, lineSnap, resolveThrow, type SnapSpec } from './engine'
 
 /** Day one of the daily game. Its number counts up from here. */
 export const DAILY_EPOCH = '2026-12-11'
@@ -161,6 +161,7 @@ function dailySnapsV1(key: string): SnapSpec[] {
       snapFrom(rng, coverage, concepts[i % concepts.length] ?? 'smash', SITUATIONS_V1),
       field,
       TO_GOAL_V1,
+      false,
     ),
   )
 }
@@ -300,27 +301,131 @@ export function practiceSnap(
  */
 export function guidedSnap(rng: () => number, coverage: Coverage): SnapSpec {
   const conceptId = pick(rng, CONCEPTS_V1)
-  return withFieldPosition(snapFrom(rng, coverage, conceptId, SITUATIONS_V1), rng, TO_GOAL_V1)
+  // The same spot as before, on a field that now ends at the back of the end zone.
+  const open = withFieldPosition(
+    snapFrom(rng, coverage, conceptId, SITUATIONS_V1),
+    rng,
+    TO_GOAL_V1,
+    false,
+  )
+  return { ...open, bounded: true }
 }
 
 /** Yards to the goal line a snap can start from: some in the red zone, most further out. */
 const TO_GOAL_V1 = [11, 14, 17, 21, 26, 32, 38, 45, 52, 60, 68] as const
-const TO_GOAL = [
-  9, 11, 13, 14, 17, 19, 21, 24, 26, 29, 32, 35, 38, 41, 45, 48, 52, 56, 60, 64, 68, 72, 77,
+export const TO_GOAL = [
+  3, 5, 7, 9, 11, 13, 14, 17, 19, 21, 24, 26, 29, 32, 35, 38, 41, 45, 48, 52, 56, 60, 64, 68, 72,
+  77,
 ] as const
 
+/** Inside this, any down can be goal to go. */
+const GOAL_TO_GO = 10
+
+/**
+ * Put the snap somewhere on the field. On a bounded field the end line is ten yards past the
+ * goal line and nobody runs past it, so a spot near the goal line only gets a play whose read
+ * still works there. Inside the 10 the snap can be goal to go. The first pools played on an
+ * open field, so their saved results stay as they were.
+ */
 export function withFieldPosition(
   spec: SnapSpec,
   rng: () => number,
   spots: readonly number[] = TO_GOAL,
+  bounded = true,
 ): SnapSpec {
-  const fits = spots.filter((yards) => yards >= spec.distance + 4)
-  return { ...spec, toGoal: pick(rng, fits.length > 0 ? fits : [60]) }
+  if (!bounded) {
+    const fits = spots.filter((yards) => yards >= spec.distance + 4)
+    return { ...spec, toGoal: pick(rng, fits.length > 0 ? fits : [60]) }
+  }
+  const placed = (toGoal: number): SnapSpec =>
+    toGoal <= GOAL_TO_GO && toGoal < spec.distance + 4
+      ? { ...spec, distance: toGoal, toGoal, bounded }
+      : { ...spec, toGoal, bounded }
+  let fits = spots.filter((yards) => yards >= spec.distance + 4 || yards <= GOAL_TO_GO)
+  if (fits.length === 0) fits = [60]
+  while (fits.length > 1) {
+    const toGoal = pick(rng, fits)
+    const next = placed(toGoal)
+    if (readHolds(next)) return next
+    fits = fits.filter((yards) => yards !== toGoal)
+  }
+  return placed(fits[0] ?? 60)
+}
+
+/** Past this far out, the end line is deeper than any throw in the game. */
+export const END_LINE_REACH = 40
+const READ_TIMES = Array.from({ length: 22 }, (_, i) => 0.6 + i * 0.1)
+
+/**
+ * The spots where the end line takes the right read away on a plain look, by play, coverage
+ * and side ("m" for mirrored). Two deep routes run out of room: verts loses its seams against
+ * two high safeties inside the 10, and smash loses the corner route against Cover 2 and Tampa 2
+ * between the 13 and the 17. A test checks this list against the engine.
+ */
+export const END_LINE_SKIPS: Readonly<Record<string, readonly number[]>> = {
+  'smash:cover2:-': [13, 14, 17],
+  'smash:cover2:m': [13, 14, 17],
+  'smash:tampa2:-': [13, 14, 17],
+  'smash:tampa2:m': [13, 14, 17],
+  'verts:cover2:-': [7, 9],
+  'verts:cover2:m': [7, 9],
+  'verts:cover6:-': [5, 7, 9],
+  'verts:cover6:m': [7, 9],
+}
+
+/**
+ * The play's right read still completes from this spot. Near the goal line the end line can
+ * take a deep route away, and then the snap goes somewhere else on the field.
+ */
+export function readHolds(spec: SnapSpec): boolean {
+  const end = endLineOf(spec)
+  if (end == null || end - 10 > END_LINE_REACH) return true
+  const skips = END_LINE_SKIPS[`${spec.conceptId}:${spec.coverage}:${spec.mirror ? 'm' : '-'}`]
+  return !skips?.includes(end - 10)
+}
+
+/**
+ * Runs the play from this spot on a plain look (no press, disguise or extra blitz) and says
+ * whether a throw to the right read completes in time. This is what END_LINE_SKIPS is built from.
+ */
+export function readCompletes(spec: SnapSpec): boolean {
+  const plain: SnapSpec = {
+    ...spec,
+    press: false,
+    disguise: false,
+    blitz: false,
+    blitzStrong: true,
+    tell: true,
+  }
+  const snap = lineSnap(plain)
+  const rule = readFor(plain.conceptId, plain.coverage, snap.freeRushers > 0, plain.mirror)
+  const before = snap.freeRushers > 0 ? snap.pressureT - 0.3 : 2.8
+  const slots = new Set<Slot>(rule.throw)
+  for (const target of snap.eligible) {
+    if (!slots.has((snap.offense[target] as (typeof snap.offense)[number]).slot)) continue
+    for (const t of READ_TIMES) {
+      if (t >= before) break
+      for (const type of ['bullet', 'touch'] as const) {
+        if (resolveThrow(snap, target, type, t).result === 'complete') return true
+      }
+    }
+  }
+  return false
 }
 
 /** Yards to go to the goal line, with midfield for snaps that never had one. */
 export function toGoalOf(spec: SnapSpec): number {
   return spec.toGoal ?? 50
+}
+
+/** Goal to go: the line to gain is the goal line. */
+export function goalToGo(spec: SnapSpec): boolean {
+  return spec.toGoal != null && spec.distance >= spec.toGoal
+}
+
+/** The distance half of down and distance: "7", or "Goal" when the goal line is the line to gain. */
+export function distanceText(spec: SnapSpec): string {
+  return goalToGo(spec) ? 'Goal' : String(spec.distance)
 }
 
 /** Where the ball is, the way a broadcast says it: "their 17", "own 35", "midfield". */
