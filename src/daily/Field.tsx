@@ -1,9 +1,10 @@
-import { type RefObject, useEffect, useRef, useState } from 'react'
+import { type RefObject, useEffect, useMemo, useRef, useState } from 'react'
 import { BRAND } from '../lib/brand'
 import { toGoalOf } from './daily'
 import { defenderAt, endLineOf, linemenAt, offenseAt, qbAt, type Snap } from './engine'
 import { CENTER, FIELD_W, type Pt } from './field'
-import { ROUTES, type Runner } from './plays'
+import type { Runner } from './plays'
+import { FIELD_BOTTOM, pillLayout, snapFace } from './pills'
 import { LANDMARKS } from './rules'
 import { cx } from './cx'
 
@@ -14,8 +15,8 @@ import { cx } from './cx'
  */
 
 const TOP = 34
-// Room under the quarterback for the snap button.
-const BOTTOM = -12
+// Room under the quarterback for the snap button and the route names.
+const BOTTOM = FIELD_BOTTOM
 const sy = (d: number) => TOP - d
 
 export interface Arc {
@@ -36,7 +37,7 @@ export interface FieldProps {
   t: number
   /** The dashed routes, before the snap or when teaching. */
   showRoutes?: boolean
-  /** Number, position, route and depth on a label at each route. */
+  /** Read number, route and depth on a label next to each player, behind the line. */
   pills?: boolean
   /** Throw number badges beside each receiver. */
   numbers?: boolean
@@ -71,19 +72,6 @@ export interface FieldProps {
   highlight?: readonly number[]
   className?: string
   label?: string
-}
-
-const ROUTE_SHORT = (runner: Runner): string => {
-  const say = ROUTES[runner.route].say.replace(/ route$/, '')
-  return say.charAt(0).toUpperCase() + say.slice(1)
-}
-
-/** Depth of a route's break, or of its end for a straight route that settles. */
-function routeDepth(runner: Runner): number | null {
-  const first = runner.points[0]
-  if (first == null) return null
-  if (runner.points.length > 1 || runner.stop) return Math.round(first.d)
-  return null
 }
 
 /** When a receiver reaches his break, in seconds after the snap. */
@@ -177,6 +165,8 @@ export function Field({
   const tk = useTextScale(ref)
   // Players grow less than words, so formations don't bunch up on a phone.
   const kp = Math.min(tk, 1.3)
+  // Route names sit behind the line, next to their players, so the defense stays in view.
+  const routePills = useMemo(() => (pills ? pillLayout(snap, tk) : null), [pills, snap, tk])
   const spec = snap.spec
   const toGoal = toGoalOf(spec)
   const qb = qbAt(t)
@@ -593,42 +583,51 @@ export function Field({
         )
       })}
 
-      {pills &&
-        snap.offense.map((runner, i) => {
-          if (runner.slot === 'RB' && snap.backIn) return null
-          const n = snap.eligible.indexOf(i)
-          const end = runner.points[runner.points.length - 1] ?? runner.start
-          const depth = routeDepth(runner)
-          const text = `${runner.slot === 'RB' ? 'C' : n + 1}  ${runner.slot} ${ROUTE_SHORT(runner)}${depth != null ? ` ${depth}` : ''}`
-          const w = (text.length * 0.62 + 1.2) * tk
-          const x = Math.min(FIELD_W - w / 2 - 0.5, Math.max(w / 2 + 0.5, end.x))
-          const y = sy(Math.min(TOP - 2, Math.max(1.5, end.d))) - 2 * tk
-          return (
-            <g key={`p${i}`} className="pointer-events-none">
-              <rect
-                x={x - w / 2}
-                y={y - 0.95 * tk}
-                width={w}
-                height={1.9 * tk}
-                rx={0.95 * tk}
-                className="fill-background stroke-primary"
-                fillOpacity={0.88}
-                strokeWidth={0.12}
+      {routePills?.map((pill) => {
+        const { player, near } = pill
+        const dx = near.x - player.x
+        const dd = near.d - player.d
+        const length = Math.hypot(dx, dd)
+        const r = pill.h / 2
+        return (
+          <g key={`p${pill.i}`} className="pointer-events-none">
+            {pill.lead && length > kp && (
+              <line
+                x1={player.x + (dx / length) * kp}
+                y1={sy(player.d + (dd / length) * kp)}
+                x2={near.x}
+                y2={sy(near.d)}
+                className="stroke-primary"
+                strokeWidth={0.15}
               />
-              <text
-                x={x}
-                y={y}
-                textAnchor="middle"
-                dominantBaseline="central"
-                fontSize={1.05 * tk}
-                fontWeight={700}
-                className="fill-foreground"
-              >
-                {text}
-              </text>
-            </g>
-          )
-        })}
+            )}
+            <rect
+              x={pill.x - pill.w / 2}
+              y={sy(pill.d) - r}
+              width={pill.w}
+              height={pill.h}
+              rx={r}
+              className="fill-background stroke-primary"
+              fillOpacity={0.9}
+              strokeWidth={0.12}
+            />
+            <text
+              x={pill.x}
+              y={sy(pill.d)}
+              textAnchor="middle"
+              dominantBaseline="central"
+              fontSize={1.05 * pill.size}
+              fontWeight={700}
+              className="fill-foreground"
+            >
+              <tspan className="fill-primary" fontWeight={900}>
+                {pill.tag}
+              </tspan>{' '}
+              {pill.route}
+            </text>
+          </g>
+        )
+      })}
 
       {arcs.map((a, i) => (
         <g key={`a${i}`}>
@@ -764,9 +763,10 @@ function useTextScale(ref: RefObject<SVGSVGElement | null>): number {
  * close to the receivers. The tap area runs to the bottom edge and is bigger than it looks.
  */
 function SnapButton({ at, k, onSnap }: { at: Pt; k: number; onSnap: () => void }) {
-  const w = 11 * k
-  const h = 3.2 * k
-  const cy = Math.min(sy(at.d) + 1.4 * k + h / 2 + 0.6, TOP - BOTTOM - h / 2 - 0.4)
+  const face = snapFace(at, k)
+  const w = face.w
+  const h = face.h
+  const cy = sy(face.d)
   return (
     <g
       role="button"
