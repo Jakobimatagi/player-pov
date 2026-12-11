@@ -433,6 +433,19 @@ export function buildSnap(spec: SnapSpec, protection: Protection): Snap {
 
 const blockingBack = new WeakMap<Snap, (t: number) => Pt>()
 
+/**
+ * The snap as the line calls it, with no protection to pick. When a rusher walks up where
+ * everyone can see him, the line slides to him; a blitz that never shows comes as a
+ * surprise, and the hot throw is the answer. The back always stays in the pattern, so the
+ * checkdown is there.
+ */
+export function lineSnap(spec: SnapSpec): Snap {
+  const left = buildSnap(spec, 'left')
+  if (!(spec.blitz && spec.tell) || left.freeRushers === 0) return left
+  const right = buildSnap(spec, 'right')
+  return right.freeRushers < left.freeRushers ? right : left
+}
+
 /** Where offensive player i is at time t. */
 export function offenseAt(snap: Snap, i: number, t: number): Pt {
   const runner = snap.offense[i] as Runner

@@ -9,7 +9,7 @@ import {
   toGoalOf,
   withFieldPosition,
 } from '../src/daily/daily'
-import { buildSnap, resolveThrow, type SnapSpec } from '../src/daily/engine'
+import { buildSnap, lineSnap, resolveThrow, type SnapSpec } from '../src/daily/engine'
 import { COVERAGES } from '../src/daily/field'
 import { CONCEPTS } from '../src/daily/plays'
 import {
@@ -19,7 +19,6 @@ import {
   dotTone,
   type Grade,
   gradeSnap,
-  HINT_COST,
   medalFor,
   oneLiner,
   passerRating,
@@ -29,7 +28,9 @@ import {
   PICK_POINTS,
   rankFor,
   type SnapChoice,
+  snapFor,
   throwTable,
+  throwTo,
   VERDICT_SAY,
 } from '../src/daily/grade'
 import { LOCKER, shareTextV2, streakFrom, summarize } from '../src/daily/record'
@@ -42,7 +43,7 @@ import {
   snapStats,
   topPercent,
 } from '../src/daily/results'
-import { teachSteps } from '../src/daily/teach'
+import { coverageOdds, lookOf, teachSteps } from '../src/daily/teach'
 
 const base: SnapSpec = {
   conceptId: 'smash',
@@ -74,26 +75,21 @@ function bucketSum(g: Grade) {
 }
 
 describe('Daily Read grade', () => {
-  it('splits 200 points into five buckets', () => {
+  it('splits 200 points into three buckets', () => {
     expect(BUCKETS.map((b) => [b.id, b.max])).toEqual([
-      ['read', 80],
-      ['timing', 40],
-      ['ball', 20],
-      ['eyes', 20],
+      ['read', 100],
+      ['timing', 60],
       ['first', 40],
     ])
     expect(BUCKETS.reduce((sum, b) => sum + b.max, 0)).toBe(PERFECT)
   })
 
-  it('gives the perfect throw full marks for read, timing, ball and eyes', () => {
+  it('gives the perfect throw full marks for read and timing', () => {
     let checked = 0
     for (const snap of everySnap()) {
       const best = perfectThrow(snap)
       if (best == null) continue
       const choice: SnapChoice = {
-        protection: 'max',
-        call: snap.spec.coverage,
-        hinted: false,
         play: {
           kind: 'throw',
           target: best.target,
@@ -104,10 +100,8 @@ describe('Daily Read grade', () => {
       }
       const g = gradeSnap(snap, choice)
       if (g.outcome.result === 'pick' || g.checkdown) continue
-      expect(g.buckets.read.points, snap.spec.conceptId).toBe(80)
-      expect(g.buckets.timing.points).toBe(40)
-      expect(g.buckets.ball.points).toBe(20)
-      expect(g.buckets.eyes.points).toBe(20)
+      expect(g.buckets.read.points, snap.spec.conceptId).toBe(100)
+      expect(g.buckets.timing.points).toBe(60)
       expect(g.total).toBe(bucketSum(g))
       if (g.first) {
         expect(g.total).toBe(PERFECT)
@@ -121,9 +115,6 @@ describe('Daily Read grade', () => {
   it('grades the same choices the same way every time', () => {
     const snap = buildSnap(base, 'left')
     const choice: SnapChoice = {
-      protection: 'left',
-      call: 'cover2',
-      hinted: false,
       play: {
         kind: 'throw',
         target: snap.eligible[0] as number,
@@ -143,9 +134,6 @@ describe('Daily Read grade', () => {
           for (const type of ['bullet', 'touch'] as const) {
             if (resolveThrow(snap, target, type, at).result !== 'pick') continue
             const g = gradeSnap(snap, {
-              protection: 'max',
-              call: snap.spec.coverage,
-              hinted: false,
               play: { kind: 'throw', target, type, at, checkdown: false },
             })
             expect(g.total).toBe(PICK_POINTS)
@@ -166,9 +154,6 @@ describe('Daily Read grade', () => {
       if (rb < 0 || !snap.eligible.includes(rb)) continue
       for (const at of [0.8, 1.4, 2]) {
         const g = gradeSnap(snap, {
-          protection: 'left',
-          call: snap.spec.coverage,
-          hinted: false,
           play: { kind: 'throw', target: rb, type: 'bullet', at, checkdown: true },
         })
         expect(g.total).toBeLessThanOrEqual(CHECKDOWN_CAP)
@@ -178,33 +163,33 @@ describe('Daily Read grade', () => {
     expect(found).toBeGreaterThan(0)
   })
 
-  it('charges for the hint and takes away the coverage points', () => {
-    const snap = buildSnap(base, 'max')
-    const best = perfectThrow(snap)
-    expect(best).not.toBeNull()
-    if (best == null) return
-    const play = {
-      kind: 'throw',
-      target: best.target,
-      type: best.type,
-      at: best.at,
-      checkdown: false,
-    } as const
-    const clean = gradeSnap(snap, { protection: 'max', call: 'cover3', hinted: false, play })
-    const hinted = gradeSnap(snap, { protection: 'max', call: 'cover3', hinted: true, play })
-    expect(hinted.buckets.eyes.points).toBe(0)
-    expect(hinted.total).toBe(clean.total - 20 - HINT_COST)
+  it('makes each snap one decision: the tap throws the ball he needs', () => {
+    for (const snap of everySnap('left').slice(0, 20)) {
+      const rb = snap.offense.findIndex((r) => r.slot === 'RB')
+      for (const target of snap.eligible) {
+        for (const at of [0.8, 1.6]) {
+          const play = throwTo(snap, target, at)
+          expect(play.kind).toBe('throw')
+          if (play.kind !== 'throw') continue
+          expect(play.checkdown).toBe(target === rb)
+          const other = play.type === 'bullet' ? 'touch' : 'bullet'
+          const mine = gradeSnap(snap, { play })
+          const theirs = gradeSnap(snap, { play: { ...play, type: other } })
+          // The ball he picks never grades worse than the other one.
+          if (theirs.outcome.result !== 'pick') {
+            expect(mine.outcome.result === 'pick').toBe(false)
+          }
+        }
+      }
+    }
   })
 
-  it('keeps only the coverage call on a sack', () => {
+  it('scores a sack at nothing', () => {
     const snap = buildSnap(base, 'left')
     const g = gradeSnap(snap, {
-      protection: 'left',
-      call: 'cover3',
-      hinted: false,
       play: { kind: 'sack' },
     })
-    expect(g.total).toBe(20)
+    expect(g.total).toBe(0)
     expect(g.buckets.read.points).toBe(0)
     expect(g.verdict).toBe('sack')
   })
@@ -213,9 +198,6 @@ describe('Daily Read grade', () => {
     const snap = buildSnap(base, 'left')
     const best = perfectThrow(snap)
     const g = gradeSnap(snap, {
-      protection: 'left',
-      call: null,
-      hinted: false,
       play: { kind: 'away', at: 1 },
     })
     const rows = throwTable(snap, g)
@@ -232,12 +214,9 @@ describe('Daily Read grade', () => {
   it('walks the teach tape in four steps without dashes', () => {
     const snap = buildSnap(base, 'left')
     const g = gradeSnap(snap, {
-      protection: 'left',
-      call: null,
-      hinted: false,
       play: { kind: 'sack' },
     })
-    const steps = teachSteps(snap, g, 'Look', ['cover3'])
+    const steps = teachSteps(snap, g, 'Look', coverageOdds(lookOf(base)))
     expect(steps.map((s) => s.title)).toEqual([
       'Before the snap',
       'The coverage',
@@ -245,6 +224,89 @@ describe('Daily Read grade', () => {
       'The throw',
     ])
     for (const s of steps) expect(s.body).not.toMatch(DASHES)
+  })
+})
+
+describe('Daily Read pre-snap odds', () => {
+  it('adds up to 100 and always gives the real coverage some odds', () => {
+    for (const key of ['2026-12-11', '2026-12-12', '2026-12-25', '2027-01-01', '2027-03-15']) {
+      for (const spec of dailySnaps(key)) {
+        const odds = coverageOdds(lookOf(spec))
+        expect(odds.reduce((sum, o) => sum + o.pct, 0)).toBe(100)
+        const real = odds.find((o) => o.coverage === spec.coverage)
+        expect(real, `${key} ${spec.coverage}`).toBeDefined()
+        for (let i = 1; i < odds.length; i += 1) {
+          expect((odds[i - 1]?.pct ?? 0) >= (odds[i]?.pct ?? 0)).toBe(true)
+        }
+      }
+    }
+  })
+
+  it('gives odds only to coverages that can show the look', () => {
+    // Nobody deep: only Cover 0 plays with nobody deep, and it never rotates into it.
+    expect(coverageOdds({ shell: 'zero', tight: false, walk: false })).toEqual([
+      { coverage: 'cover0', pct: 100 },
+    ])
+    // Tight corners only come from man coverage.
+    const tight = coverageOdds({ shell: 'one-high', tight: true, walk: false })
+    for (const o of tight) expect(['cover0', 'cover1', 'cover2man']).toContain(o.coverage)
+    // Tampa 2 and 2 Man never blitz, so a backer walking up rules them out.
+    const walk = coverageOdds({ shell: 'two-high', tight: false, walk: true })
+    for (const o of walk) expect(['tampa2', 'cover2man']).not.toContain(o.coverage)
+  })
+
+  it('matches how often each coverage really turns up behind a look', () => {
+    const rng = createRng(11)
+    const seen = new Map<string, Map<string, number>>()
+    const looks = new Map<string, ReturnType<typeof lookOf>>()
+    for (let i = 0; i < 40000; i += 1) {
+      const spec = practiceSnap(rng)
+      const look = lookOf(spec)
+      const key = JSON.stringify(look)
+      looks.set(key, look)
+      const row = seen.get(key) ?? new Map<string, number>()
+      row.set(spec.coverage, (row.get(spec.coverage) ?? 0) + 1)
+      seen.set(key, row)
+    }
+    let checked = 0
+    for (const [key, row] of seen) {
+      const total = [...row.values()].reduce((a, b) => a + b, 0)
+      if (total < 2000) continue
+      const look = looks.get(key)
+      if (look == null) continue
+      for (const o of coverageOdds(look)) {
+        const real = ((row.get(o.coverage) ?? 0) / total) * 100
+        expect(Math.abs(real - o.pct), `${key} ${o.coverage}`).toBeLessThan(4)
+      }
+      for (const coverage of row.keys()) {
+        expect(coverageOdds(look).some((o) => o.coverage === coverage)).toBe(true)
+      }
+      checked += 1
+    }
+    expect(checked).toBeGreaterThan(3)
+  })
+})
+
+describe('Daily Read protection', () => {
+  const blitz: SnapSpec = { ...base, blitz: true, blitzStrong: true }
+
+  it('slides the line to a blitzer who walks up', () => {
+    expect(lineSnap({ ...blitz, tell: true }).freeRushers).toBe(0)
+  })
+
+  it('lets a blitz that never shows come free, so the hot throw is the read', () => {
+    expect(lineSnap({ ...blitz, tell: false }).freeRushers).toBe(1)
+  })
+
+  it('keeps the back in the pattern for the checkdown', () => {
+    const snap = lineSnap(base)
+    expect(snap.backIn).toBe(false)
+    expect(snap.eligible).toHaveLength(5)
+  })
+
+  it('rebuilds a snap saved with a protection the way it was played', () => {
+    expect(snapFor(blitz, { protection: 'max' }).backIn).toBe(true)
+    expect(snapFor(blitz, {}).backIn).toBe(false)
   })
 })
 
@@ -307,9 +369,6 @@ describe('Daily Read day', () => {
   it('shares the rating and a dot for each snap', () => {
     const snap = buildSnap(base, 'left')
     const sack = gradeSnap(snap, {
-      protection: 'left',
-      call: null,
-      hinted: false,
       play: { kind: 'sack' },
     })
     const text = shareTextV2('2026-12-14', [sack, sack, sack, sack, sack])

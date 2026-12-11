@@ -19,7 +19,6 @@ import {
   dayLine,
   dotTone,
   type Grade,
-  HINT_COST,
   medalFor,
   oneLiner,
   passerRating,
@@ -87,11 +86,10 @@ const GUIDED: readonly { coverage: Coverage; tips: CoachTips }[] = [
     coverage: 'cover3',
     tips: {
       presnap:
-        'One safety deep in the middle usually means Cover 3: three deep, four underneath. Pick a protection with L, R or M, call Cover 3 with 6, then Space to snap.',
-      live: 'Cover 3 is soft underneath and outside. When a receiver hits the ring at his break, tap him to pause.',
-      paused: 'Short throws in front of zone like a bullet. Press B.',
+        'One safety deep in the middle: the odds lean Cover 3, three deep and four underneath. Press Space to snap.',
+      live: 'Cover 3 is soft underneath and outside. When a receiver hits the ring at his break, tap him. That tap is the throw.',
       graded:
-        'That is a grade: five buckets that add up to 200. Press R to walk through the teach tape, or Space for the next snap.',
+        'That is a grade: three buckets that add up to 200. Press R to walk through the teach tape, or Space for the next snap.',
     },
   },
   {
@@ -100,14 +98,13 @@ const GUIDED: readonly { coverage: Coverage; tips: CoachTips }[] = [
       presnap:
         'Two safeties deep, corners sitting short: that leans Cover 2. The hole is between the corner and the safety.',
       live: 'Find the receiver settling in the hole on the sideline, behind the corner and in front of the safety.',
-      paused: 'Over the corner and under the safety wants air on it. Try touch with T.',
     },
   },
   {
     coverage: 'cover1',
     tips: {
       presnap:
-        'One deep, corners tight on the receivers: that is man. Somebody may come free, so slide the protection to him.',
+        'One deep, corners tight on the receivers: the odds say man. If a backer walks up, the line slides to him.',
       live: 'In man, look for the route that breaks away from his defender. The ring at the break is when.',
     },
   },
@@ -123,7 +120,7 @@ const GUIDED: readonly { coverage: Coverage; tips: CoachTips }[] = [
     coverage: 'cover0',
     tips: {
       presnap:
-        'Nobody deep. Everyone else is coming or in man. Max protection with M buys time, but the ball has to come out fast.',
+        'Nobody deep. Everyone else is coming or in man. Often more rushers than blockers, so the ball has to come out fast.',
       live: 'No help behind anyone. The first receiver to win gets the ball, now.',
       graded: "That's the guided snaps done. Today's five are waiting.",
     },
@@ -447,8 +444,8 @@ function Landing({
         </p>
       </div>
       <p className="text-balance">
-        Five snaps. Read the coverage, find the open man, put the right ball on him. Same five for
-        everyone, new ones at midnight.
+        Five snaps. Check the odds, snap it, make one throw. Same five for everyone, new ones at
+        midnight.
       </p>
       <div className="flex w-full flex-col gap-2">
         <PillButton size="lg" ring onClick={onPlay} keyHint="Space">
@@ -811,8 +808,6 @@ function Locker({
 const BUCKET_SAY: Record<(typeof BUCKETS)[number]['id'], string> = {
   read: 'Throw to the man the coverage gives you.',
   timing: 'Let it go as he comes open.',
-  ball: 'Bullet or touch, whichever he needs.',
-  eyes: 'Call the coverage before the snap.',
   first: 'Move the chains, or score.',
 }
 
@@ -842,23 +837,19 @@ function HowToPlay({ open, onClose }: { open: boolean; onClose: () => void }) {
           </PillButton>
         </div>
         <ol className="flex flex-col gap-2 text-sm">
-          <HowStep n={1} title="Read the defense">
-            Count the safeties and look for anyone walking up. Set the protection with{' '}
-            <KeyCap>L</KeyCap> <KeyCap>R</KeyCap> <KeyCap>M</KeyCap> and call the coverage with{' '}
-            <KeyCap>1</KeyCap> to <KeyCap>7</KeyCap>.
+          <HowStep n={1} title="Read the situation">
+            Down and distance, and the odds on each coverage from what the defense shows. Nothing to
+            set and nothing to call.
           </HowStep>
           <HowStep n={2} title="Snap it">
             Press <KeyCap>Space</KeyCap>. The ring around your quarterback shrinks as the rush
             comes. When it closes, you&apos;re sacked.
           </HowStep>
-          <HowStep n={3} title="Pick your man">
+          <HowStep n={3} title="Make one decision">
             Receivers come open as they reach the ring at their break. Tap one, or press{' '}
-            <KeyCap>1</KeyCap> to <KeyCap>4</KeyCap>, and the play pauses.
-          </HowStep>
-          <HowStep n={4} title="Pick the ball">
-            <KeyCap>B</KeyCap> bullet is fast and flat. <KeyCap>T</KeyCap> touch goes over the
-            defender underneath. Nothing there? <KeyCap>C</KeyCap> checks it down to the back and{' '}
-            <KeyCap>A</KeyCap> throws it away.
+            <KeyCap>1</KeyCap> to <KeyCap>4</KeyCap>, and the ball is out, bullet or touch,
+            whichever he needs. Nothing there? <KeyCap>C</KeyCap> checks it down to the back and{' '}
+            <KeyCap>A</KeyCap> throws it away. One tap per snap, no take backs.
           </HowStep>
         </ol>
         <div>
@@ -875,7 +866,7 @@ function HowToPlay({ open, onClose }: { open: boolean; onClose: () => void }) {
           </ul>
           <p className="mt-2 text-sm text-muted-foreground">
             A pick is {PICK_POINTS} and nothing else counts. A checkdown tops out at {CHECKDOWN_CAP}
-            . The hint costs {HINT_COST}.
+            .
           </p>
         </div>
         <div>

@@ -3,6 +3,7 @@ import {
   awayOutcome,
   buildSnap,
   defenderAt,
+  lineSnap,
   offenseAt,
   type Outcome,
   planFlight,
@@ -11,31 +12,28 @@ import {
   type Snap,
   type SnapSpec,
 } from './engine'
-import { COVERAGE_NAME, type Coverage, dist, type Protection, type ThrowType } from './field'
+import { type Coverage, dist, type Protection, type ThrowType } from './field'
 import { ROUTES, type Slot } from './plays'
 import { playPoints, rightThrows } from './score'
 
 /**
- * The 200-point grade for one snap, split into five buckets a player can learn from:
+ * The 200-point grade for one snap. A snap is one decision: who gets the ball and when.
+ * The quarterback puts the right ball on it himself, bullet or touch. Three buckets:
  *
- *   Read 80      the throw the read rules give for this play against this coverage
- *   Timing 40    letting it go as the receiver comes open, not before and not after
- *   Ball 20      bullet or touch, whichever the throw needed
- *   Eyes 20      calling the coverage before the snap
+ *   Read 100     the throw the read rules give for this play against this coverage
+ *   Timing 60    letting it go as the receiver comes open, not before and not after
  *   1st down 40  moving the chains, or scoring
  *
- * A pick is -40 and nothing else counts. A checkdown to the back tops out at 65. The hint
- * costs 50. A sack keeps only the coverage call.
+ * A pick is -40 and nothing else counts. A checkdown to the back tops out at 65. A sack
+ * scores nothing.
  *
  * Everything here comes from the engine and the read rules. Nothing is random, so the same
  * choices always grade the same, and a saved day can be graded again from its choices.
  */
 
 export const BUCKETS = [
-  { id: 'read', label: 'Read', max: 80, tone: 'bg-bucket-read', text: 'text-bucket-read' },
-  { id: 'timing', label: 'Timing', max: 40, tone: 'bg-bucket-timing', text: 'text-bucket-timing' },
-  { id: 'ball', label: 'Ball', max: 20, tone: 'bg-bucket-ball', text: 'text-bucket-ball' },
-  { id: 'eyes', label: 'Eyes', max: 20, tone: 'bg-bucket-eyes', text: 'text-bucket-eyes' },
+  { id: 'read', label: 'Read', max: 100, tone: 'bg-bucket-read', text: 'text-bucket-read' },
+  { id: 'timing', label: 'Timing', max: 60, tone: 'bg-bucket-timing', text: 'text-bucket-timing' },
   { id: 'first', label: '1st down', max: 40, tone: 'bg-bucket-first', text: 'text-bucket-first' },
 ] as const
 
@@ -44,14 +42,18 @@ export type BucketId = (typeof BUCKETS)[number]['id']
 export const PERFECT = 200
 export const PICK_POINTS = -40
 export const CHECKDOWN_CAP = 65
-export const HINT_COST = 50
 export const PERFECT_RATING = 158.3
 
-/** What the quarterback did on a snap. Enough to play the snap again and grade it the same. */
+/**
+ * What the quarterback did on a snap. Enough to play the snap again and grade it the same.
+ * The ball on a throw is the one he would put on it at that moment, kept so the snap plays
+ * back the same. Snaps saved before one decision a snap also kept the protection, the
+ * coverage call and the hint; the protection still rebuilds those snaps as they were played.
+ */
 export interface SnapChoice {
-  protection: Protection
-  call: Coverage | null
-  hinted: boolean
+  protection?: Protection
+  call?: Coverage | null
+  hinted?: boolean
   play:
     | { kind: 'throw'; target: number; type: ThrowType; at: number; checkdown: boolean }
     | { kind: 'away'; at: number }
@@ -102,8 +104,6 @@ export interface Grade {
   first: boolean
   td: boolean
   coverage: Coverage
-  call: Coverage | null
-  hinted: boolean
   /** The receiver thrown to, if the ball went to one. */
   slot: Slot | null
   type: ThrowType | null
@@ -177,9 +177,12 @@ export function openWindow(snap: Snap, target: number): Window | null {
   return best
 }
 
+export const TIMING_MAX = 60
+
 /** Timing points: full marks for letting it go as he comes open, less for early or late. */
 export function timingScore(window: Window | null, at: number): BucketScore {
-  const max = 40
+  const max = TIMING_MAX
+  const half = max / 2
   if (window == null) return { points: 0, max, why: 'He was never open' }
   if (at < window.start) {
     const early = window.start - at
@@ -194,14 +197,14 @@ export function timingScore(window: Window | null, at: number): BucketScore {
     const span = Math.max(0.05, window.end - window.start - 0.5)
     const late = at - window.start - 0.5
     return {
-      points: Math.round(max - 20 * Math.min(1, late / span)),
+      points: Math.round(max - half * Math.min(1, late / span)),
       max,
       why: 'A beat late, still open',
     }
   }
   const late = at - window.end
   return {
-    points: Math.round(20 * Math.max(0, 1 - late / 0.6)),
+    points: Math.round(half * Math.max(0, 1 - late / 0.6)),
     max,
     why: `${seconds(late)} late, the window had closed`,
   }
@@ -210,7 +213,19 @@ export function timingScore(window: Window | null, at: number): BucketScore {
 function describeThrow(snap: Snap, target: number, type: ThrowType, at: number): string {
   const runner = snap.offense[target]
   if (runner == null) return ''
-  return `${runner.slot} on the ${ROUTES[runner.route].say}, ${type === 'bullet' ? 'bullet' : 'touch'}, at ${seconds(at)}`
+  return `${runner.slot} on the ${ROUTES[runner.route].say} at ${seconds(at)}, with ${type === 'bullet' ? 'a bullet' : 'touch'}`
+}
+
+/** A throw to this receiver, right now, with the ball the quarterback would put on it. */
+export function throwTo(snap: Snap, target: number, at: number): SnapChoice['play'] {
+  const rb = snap.offense.findIndex((runner) => runner.slot === 'RB')
+  return {
+    kind: 'throw',
+    target,
+    type: betterBall(snap, target, at).type,
+    at,
+    checkdown: target === rb,
+  }
 }
 
 /** The throw worth 200: the first right receiver who comes open, with the ball he needs. */
@@ -233,8 +248,9 @@ export function outcomeOf(snap: Snap, choice: SnapChoice): Outcome {
   return resolveThrow(snap, play.target, play.type, play.at)
 }
 
+/** The snap a choice was made on: the line's own call, or the protection an older save picked. */
 export function snapFor(spec: SnapSpec, choice: Pick<SnapChoice, 'protection'>): Snap {
-  return buildSnap(spec, choice.protection)
+  return choice.protection == null ? lineSnap(spec) : buildSnap(spec, choice.protection)
 }
 
 /** Grades one snap from what the quarterback chose. */
@@ -266,52 +282,20 @@ export function gradeSnap(snap: Snap, choice: SnapChoice): Grade {
 
   // Read
   const readScore: BucketScore = read
-    ? { points: 80, max: 80, why: `Right read: ${answer}` }
+    ? { points: 100, max: 100, why: `Right read: ${answer}` }
     : {
         points: 0,
-        max: 80,
+        max: 100,
         why: play.kind === 'sack' ? 'Held it too long' : `The read was ${answer}`,
       }
 
-  // Timing and ball only count for a throw.
-  let timing: BucketScore = { points: 0, max: 40, why: 'No throw' }
-  let ball: BucketScore = { points: 0, max: 20, why: 'No throw' }
+  // Timing only counts for a throw.
+  let timing: BucketScore = { points: 0, max: TIMING_MAX, why: 'No throw' }
   if (thrown != null) {
     timing = timingScore(openWindow(snap, thrown.target), thrown.at)
-    const other = resolveThrow(
-      snap,
-      thrown.target,
-      thrown.type === 'bullet' ? 'touch' : 'bullet',
-      thrown.at,
-    )
-    const mine = worth(outcome, spec.distance)
-    const theirs = worth(other, spec.distance)
-    const name = thrown.type === 'bullet' ? 'Bullet' : 'Touch'
-    const otherName = thrown.type === 'bullet' ? 'touch' : 'bullet'
-    ball =
-      mine >= theirs
-        ? {
-            points: 20,
-            max: 20,
-            why: mine === theirs ? `${name}, either ball works` : `${name}, the right ball`,
-          }
-        : { points: 0, max: 20, why: `${name}, needed ${otherName}` }
   } else if (play.kind === 'away' && read) {
-    timing = { points: 0, max: 40, why: 'Nothing to time: nobody was open' }
+    timing = { points: 0, max: TIMING_MAX, why: 'Nothing to time: nobody was open' }
   }
-
-  // Eyes: the pre-snap coverage call.
-  const eyes: BucketScore = choice.hinted
-    ? { points: 0, max: 20, why: 'Used the hint' }
-    : choice.call == null
-      ? { points: 0, max: 20, why: 'No coverage call' }
-      : choice.call === spec.coverage
-        ? { points: 20, max: 20, why: `Called it: ${COVERAGE_NAME[spec.coverage]}` }
-        : {
-            points: 0,
-            max: 20,
-            why: `Called ${COVERAGE_NAME[choice.call]}, it was ${COVERAGE_NAME[spec.coverage]}`,
-          }
 
   const firstScore: BucketScore = first
     ? { points: 40, max: 40, why: td ? 'Touchdown' : `Moved the chains with ${yards}` }
@@ -321,12 +305,11 @@ export function gradeSnap(snap: Snap, choice: SnapChoice): Grade {
         why: complete ? `${yards} yards, needed ${spec.distance}` : 'Short of the sticks',
       }
 
-  const buckets = { read: readScore, timing, ball, eyes, first: firstScore }
+  const buckets = { read: readScore, timing, first: firstScore }
   const checkdown = thrown?.checkdown === true
-  let total = readScore.points + timing.points + ball.points + eyes.points + firstScore.points
-  if (play.kind === 'sack') total = eyes.points
+  let total = readScore.points + timing.points + firstScore.points
+  if (play.kind === 'sack') total = 0
   if (checkdown) total = Math.min(total, CHECKDOWN_CAP)
-  if (choice.hinted) total -= HINT_COST
   if (outcome.result === 'pick') total = PICK_POINTS
   total = Math.max(PICK_POINTS, total)
 
@@ -368,8 +351,6 @@ export function gradeSnap(snap: Snap, choice: SnapChoice): Grade {
     first,
     td,
     coverage: spec.coverage,
-    call: choice.call,
-    hinted: choice.hinted,
     slot,
     type: thrown?.type ?? null,
     at: thrown?.at ?? (play.kind === 'away' ? play.at : null),
