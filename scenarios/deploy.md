@@ -28,7 +28,7 @@ This pull request does not apply any of the following.
    - `VITE_SUPABASE_URL` (same URL as Vercel)
    - `VITE_SUPABASE_ANON_KEY` (same anon key as Vercel)
    - `SUPABASE_DB_URL` (database connection string for player-pov; it contains the database password)
-   - `BACKUP_AGE_PUBLIC_KEY` (age public key only). Generate a key pair with `age-keygen` on a machine you control and keep the private key offline.
+   - `BACKUP_AGE_PUBLIC_KEY` (age public key only). Generate a key pair with `age-keygen` on a machine you control and keep the private key offline. A post-quantum key (`age1pq1...`) needs age v1.3.0 or later to encrypt and to decrypt. `backup.yml` installs v1.4.0.
 7. Cron, in GitHub Actions: Keepalive `0 15 */2 * *`, Backup `0 10 * * *`, and a monthly empty commit `0 12 1 * *` so GitHub does not disable schedules after 60 days without a push. `activity.yml` sets `permissions: contents: write`. That push fails on a protected default branch until the branch allows the Actions token. Turn on Actions failure email.
 
 ## Domain
