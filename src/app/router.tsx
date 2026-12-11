@@ -21,6 +21,7 @@ import { BillingPage } from '../team/BillingPage'
 import { DepthChartPage } from '../team/DepthChartPage'
 import { RosterSheetPage } from '../team/RosterSheetPage'
 import { TeamPage } from '../team/TeamPage'
+import { READ_TRAINER_VISIBLE } from '../read/flags'
 
 /** The old SVG draw board lived at /dev/editor and /draw. Both now open the diagram editor. */
 function ToDiagram() {
@@ -54,14 +55,18 @@ const router = createBrowserRouter([
       { path: '/homework/:assignmentId', element: <HomeworkPage /> },
       { path: '/learn', element: <CoursePage /> },
       { path: '/learn/:slug', element: <LessonPage /> },
-      // The QB read game: the Daily Read and the team's own plays against each coverage.
-      {
-        path: '/read',
-        lazy: async () => {
-          const { ReadPage } = await import('../read/ReadPage')
-          return { Component: ReadPage }
-        },
-      },
+      // The 3D QB read trainer, hidden for now (see read/flags.ts).
+      ...(READ_TRAINER_VISIBLE
+        ? [
+            {
+              path: '/read',
+              lazy: async () => {
+                const { ReadPage } = await import('../read/ReadPage')
+                return { Component: ReadPage }
+              },
+            },
+          ]
+        : []),
       // Draw a play, optionally into a playbook: /diagram?playbook=<folder id>.
       {
         path: '/diagram',

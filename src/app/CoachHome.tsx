@@ -13,6 +13,7 @@ import {
 import { cn } from '@/lib/utils'
 import { CoachLayout } from './CoachLayout'
 import { ScoutTaskList } from './ScoutTaskList'
+import { READ_TRAINER_VISIBLE } from '../read/flags'
 
 interface Destination {
   to: string
@@ -56,12 +57,13 @@ function destinations(): Destination[] {
     blurb: 'Tokens, routes and blocks on a field',
     icon: PenLine,
   })
-  list.push({
-    to: '/read',
-    label: 'QB reads',
-    blurb: 'Players read the coverage on your plays, graded by the reads you set',
-    icon: Crosshair,
-  })
+  if (READ_TRAINER_VISIBLE)
+    list.push({
+      to: '/read',
+      label: 'QB reads',
+      blurb: 'Players read the coverage on your plays, graded by the reads you set',
+      icon: Crosshair,
+    })
   return list
 }
 
