@@ -44,6 +44,8 @@ export interface RigInput {
   prevPlayT: number
   mode: CamMode
   attached: number
+  /** Who POV looks through when nobody is attached (see cameraState.povSubject). -1 is unset. */
+  povSubject: number
   qbIndex: number
   count: number
   xy: Float32Array
@@ -88,6 +90,48 @@ const camPoint = { x: 0, y: 0, z: 0 }
 const lookPoint = { x: 0, y: 0, z: 0 }
 const focusScratch = { x: 0, y: 0 }
 
+/** Low quality tiers step the rig at 30 Hz and repaint the held frame between steps. */
+export interface CameraClock {
+  /** Wall time gathered since the last stepped frame. */
+  slow: number
+  /** Play time at the last stepped frame. */
+  prevT: number
+  /** Set by tickCameraClock: the dt to step the rig with this frame. */
+  stepDt: number
+  /** Set by tickCameraClock: play time at the previous stepped frame. */
+  fromT: number
+}
+
+export function createCameraClock(): CameraClock {
+  return { slow: 0, prevT: 0, stepDt: 0, fromT: 0 }
+}
+
+const SLOW_STEP = 1 / 30
+
+/**
+ * Returns false on a frame the 30 Hz tier skips. On a stepped frame it fills `stepDt` and
+ * `fromT`. prevT moves only on stepped frames, so a scrub that lands on a skipped frame
+ * still shows the rig the whole jump, and the camera snaps instead of gliding.
+ */
+export function tickCameraClock(
+  clock: CameraClock,
+  dt: number,
+  playT: number,
+  smooth: boolean,
+): boolean {
+  let stepDt = dt
+  if (!smooth) {
+    clock.slow += dt
+    if (clock.slow < SLOW_STEP) return false
+    stepDt = Math.min(clock.slow, 0.1)
+    clock.slow = 0
+  }
+  clock.stepDt = stepDt
+  clock.fromT = clock.prevT
+  clock.prevT = playT
+  return true
+}
+
 export function createRigState(): RigState {
   return {
     mode: 'broadcast',
@@ -131,6 +175,25 @@ export function orthoZoom(
   return Math.min(width / needZ, height / needX)
 }
 
+/** POV vertical FOV on a landscape screen. */
+export const POV_FOV = 75
+/** Side-to-side view POV aims for on a narrow screen, in degrees. */
+export const POV_MIN_HFOV = 90
+/** Cap on the vertical FOV, so a tall phone does not bend the picture like a fisheye. */
+export const POV_MAX_FOV = 110
+
+/**
+ * POV's vertical FOV for the view. Landscape keeps 75°. A narrow or portrait view opens
+ * the vertical FOV until the helmet sees about 90° side to side, up to a 110° cap, so a
+ * portrait phone sees about 67° across instead of 39°.
+ */
+export function povFov(viewWidth: number, viewHeight: number): number {
+  const aspect = viewWidth > 0 && viewHeight > 0 ? viewWidth / viewHeight : 1
+  const halfH = (POV_MIN_HFOV * Math.PI) / 360
+  const needed = (2 * Math.atan(Math.tan(halfH) / aspect) * 180) / Math.PI
+  return Math.min(POV_MAX_FOV, Math.max(POV_FOV, needed))
+}
+
 /** Vertical FOV, in degrees, that shows the same vertical span as an ortho zoom. */
 export function matchedFov(viewHeight: number, zoom: number, height: number): number {
   const span = Math.max(viewHeight, 1)
@@ -159,9 +222,14 @@ function read(arr: Float32Array, index: number): number {
   return arr[index] ?? 0
 }
 
-function resolveAttached(input: RigInput): number {
-  if (input.mode === 'pov' && input.attached < 0) return input.qbIndex
-  return input.attached
+/**
+ * POV with nobody attached looks through the POV subject, the same player the meshes hide
+ * and the reps credit. The QB is only the fallback when no subject is set.
+ */
+export function resolveAttached(input: RigInput): number {
+  if (input.mode !== 'pov' || input.attached >= 0) return input.attached
+  if (input.povSubject >= 0 && input.povSubject < input.count) return input.povSubject
+  return input.qbIndex
 }
 
 function fillGoal(state: RigState, input: RigInput, attached: number): void {
@@ -218,7 +286,7 @@ function fillGoal(state: RigState, input: RigInput, attached: number): void {
     goal.lookX = lookPoint.x
     goal.lookY = lookPoint.y
     goal.lookZ = lookPoint.z
-    goal.fov = 75
+    goal.fov = povFov(input.viewWidth, input.viewHeight)
     goal.upX = 0
     goal.upY = 1
     goal.upZ = 0

@@ -2,7 +2,13 @@ import { addAfterEffect, useFrame, useThree } from '@react-three/fiber'
 import { useEffect, useLayoutEffect, useMemo, useRef } from 'react'
 import { OrthographicCamera, PerspectiveCamera } from 'three'
 import { cameraState } from '../camera/cameraState'
-import { createRigState, stepRig, type RigInput } from '../camera/modes'
+import {
+  createCameraClock,
+  createRigState,
+  stepRig,
+  tickCameraClock,
+  type RigInput,
+} from '../camera/modes'
 import { hasFeature, perfStats, qualityState } from '../gfx/quality'
 import { clockState } from '../playback/clockState'
 import type { CompiledPlay } from '../play/types'
@@ -17,9 +23,8 @@ export function CameraRig({ play }: { play: CompiledPlay }) {
   const size = useThree((s) => s.size)
   const gl = useThree((s) => s.gl)
   const scene = useThree((s) => s.scene)
-  const slow = useRef(0)
+  const clock = useMemo(() => createCameraClock(), [])
   const shown = useRef<PerspectiveCamera | OrthographicCamera | null>(null)
-  const prevT = useRef(0)
   const input = useMemo<RigInput>(
     () => ({
       now: 0,
@@ -28,6 +33,7 @@ export function CameraRig({ play }: { play: CompiledPlay }) {
       prevPlayT: 0,
       mode: 'broadcast',
       attached: -1,
+      povSubject: -1,
       qbIndex: 0,
       count: 0,
       xy: poseXY,
@@ -77,25 +83,19 @@ export function CameraRig({ play }: { play: CompiledPlay }) {
   }
 
   const frame = (now: number, dt: number, playT: number) => {
-    let stepDt = dt
-    if (!hasFeature(qualityState.level, 'smoothCamera')) {
-      slow.current += dt
-      if (slow.current < 1 / 30) {
-        cameraState.movingRef.current = rig.moving
-        apply(size.width, size.height)
-        paint()
-        prevT.current = playT
-        return
-      }
-      stepDt = Math.min(slow.current, 0.1)
-      slow.current = 0
+    if (!tickCameraClock(clock, dt, playT, hasFeature(qualityState.level, 'smoothCamera'))) {
+      cameraState.movingRef.current = rig.moving
+      apply(size.width, size.height)
+      paint()
+      return
     }
     input.now = now
-    input.dt = stepDt
+    input.dt = clock.stepDt
     input.playT = playT
-    input.prevPlayT = prevT.current
+    input.prevPlayT = clock.fromT
     input.mode = cameraState.mode
     input.attached = cameraState.attached
+    input.povSubject = cameraState.povSubject
     input.qbIndex = qbIndex
     input.count = play.count
     input.xy = poseXY
@@ -111,7 +111,6 @@ export function CameraRig({ play }: { play: CompiledPlay }) {
     cameraState.movingRef.current = rig.moving
     apply(size.width, size.height)
     paint()
-    prevT.current = playT
   }
 
   useEffect(() => {

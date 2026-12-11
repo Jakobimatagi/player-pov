@@ -117,8 +117,8 @@ export function FilmPage() {
             </h2>
           </div>
           <p className="text-sm text-muted-foreground">
-            Open a Hudl export on Chart from film. The clips stay on your computer; only the plays you
-            chart are saved.
+            Open a Hudl export on Chart from film. The clips stay on your computer; only the plays
+            you chart are saved.
           </p>
           <div>
             <Button size="lg" asChild>
