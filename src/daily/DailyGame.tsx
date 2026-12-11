@@ -86,10 +86,10 @@ const GUIDED: readonly { coverage: Coverage; tips: CoachTips }[] = [
     coverage: 'cover3',
     tips: {
       presnap:
-        'One safety deep in the middle: the odds lean Cover 3, three deep and four underneath. Press Space to snap.',
+        'One safety deep in the middle: the odds lean Cover 3, three deep and four underneath. Tap Snap under your quarterback.',
       live: 'Cover 3 is soft underneath and outside. When a receiver hits the ring at his break, tap him. That tap is the throw.',
       graded:
-        'That is a grade: three buckets that add up to 200. Press R to walk through the teach tape, or Space for the next snap.',
+        'That is a grade: three buckets that add up to 200. Open the teach tape to walk through it, or go on to the next snap.',
     },
   },
   {
@@ -360,8 +360,8 @@ function PlayHeader({
   const rating = grades.length > 0 ? passerRating(dayLine(grades)) : null
   return (
     <div className="mx-auto flex w-full max-w-6xl items-center justify-between gap-3 px-3 pt-3">
-      <p className="text-sm font-bold">{title}</p>
-      <div className="flex items-center gap-3">
+      <p className="min-w-0 truncate text-sm font-bold">{title}</p>
+      <div className="flex shrink-0 items-center gap-3">
         {current != null && <ResultDots tones={grades.map(dotTone)} current={current} />}
         {rating != null && (
           <span className="text-sm tabular-nums">
@@ -842,8 +842,8 @@ function HowToPlay({ open, onClose }: { open: boolean; onClose: () => void }) {
             set and nothing to call.
           </HowStep>
           <HowStep n={2} title="Snap it">
-            Press <KeyCap>Space</KeyCap>. The ring around your quarterback shrinks as the rush
-            comes. When it closes, you&apos;re sacked.
+            Tap Snap under your quarterback, or press <KeyCap>Space</KeyCap>. The ring around him
+            shrinks as the rush comes. When it closes, you&apos;re sacked.
           </HowStep>
           <HowStep n={3} title="Make one decision">
             Receivers come open as they reach the ring at their break. Tap one, or press{' '}
@@ -877,8 +877,8 @@ function HowToPlay({ open, onClose }: { open: boolean; onClose: () => void }) {
           </p>
         </div>
         <p className="text-sm text-muted-foreground">
-          After each snap, press <KeyCap>R</KeyCap> for the teach tape: what the defense showed,
-          what it really was, who to read, and the throw that scores 200.
+          After each snap, open the teach tape (<KeyCap>R</KeyCap>): what the defense showed, what
+          it really was, who to read, and the throw that scores 200.
         </p>
       </div>
     </dialog>

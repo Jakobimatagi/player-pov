@@ -280,7 +280,7 @@ export function SnapRound({
       : phase === 'presnap'
         ? (tips?.presnap ??
           (index === 0
-            ? 'Know the sticks and the odds on the coverage, then press Space to snap. You get one throw.'
+            ? 'Know the sticks and the odds on the coverage, then tap Snap under your quarterback. You get one throw.'
             : 'Check the sticks and the odds, then snap it.'))
         : phase === 'live'
           ? (tips?.live ??
@@ -320,6 +320,7 @@ export function SnapRound({
             }
             highlight={step?.highlight ?? []}
             helmet={helmet}
+            onSnap={phase === 'presnap' ? startSnap : undefined}
             className="max-h-[60dvh]"
           />
           <div className="pointer-events-none absolute inset-x-2 top-2 flex flex-wrap items-start justify-between gap-2">
@@ -332,7 +333,9 @@ export function SnapRound({
               </Chip>
               <Chip>{spotText(spec)}</Chip>
             </div>
-            <Chip tone={look.tone}>{look.text}</Chip>
+            <Chip tone={look.tone} wrap>
+              {look.text}
+            </Chip>
           </div>
           {phase === 'graded' && grade != null && step == null && (
             <div className="pointer-events-none absolute inset-x-0 bottom-3 flex justify-center">
@@ -370,19 +373,13 @@ export function SnapRound({
           )
         )}
 
-        {phase === 'presnap' && (
-          <div className="flex flex-col gap-3">
-            <OddsCard odds={odds} look={lookText(snap)} />
-            <PillButton size="lg" className="w-full" ring onClick={startSnap} keyHint="Space">
-              Snap it
-            </PillButton>
-          </div>
-        )}
+        {phase === 'presnap' && <OddsCard odds={odds} look={lookText(snap)} />}
 
         {phase === 'live' && (
           <div className="flex flex-col gap-2">
             <p className="text-sm text-muted-foreground">One throw. Tap your man.</p>
-            <div className="flex flex-wrap gap-1.5">
+            {/* On a phone the field is where you tap, so these sit under the other two. */}
+            <div className="order-last flex flex-wrap gap-1.5 sm:order-none">
               {receivers.map((i, n) => {
                 const runner = snap.offense[i]
                 if (runner == null) return null
@@ -391,10 +388,10 @@ export function SnapRound({
                     key={runner.slot}
                     type="button"
                     onClick={() => throwAt(i)}
-                    className="flex min-w-[4.5rem] flex-col items-start rounded-xl border bg-card px-3 py-1.5 text-left hover:bg-accent focus-visible:focus-ring"
+                    className="flex min-h-11 min-w-[4.5rem] flex-col items-start rounded-xl border bg-card px-3 py-1.5 text-left hover:bg-accent focus-visible:focus-ring"
                   >
                     <span className="flex items-center gap-1.5 text-sm font-bold">
-                      {runner.slot} <KeyCap>{n + 1}</KeyCap>
+                      {runner.slot} <KeyCap className="pointer-coarse:hidden">{n + 1}</KeyCap>
                     </span>
                     <span className="text-xs text-muted-foreground">
                       {ROUTES[runner.route].say}
@@ -420,14 +417,14 @@ export function SnapRound({
         )}
 
         {phase === 'graded' && step == null && (
-          <div className="grid grid-cols-[auto_auto_1fr] gap-2">
+          <div className="grid grid-cols-2 gap-2 sm:grid-cols-[auto_auto_1fr]">
             <PillButton variant="gold" onClick={() => setTeach(0)} keyHint="R">
               Teach tape
             </PillButton>
             <PillButton variant="outline" onClick={replay} keyHint="W">
               Watch again
             </PillButton>
-            <PillButton ring onClick={next} keyHint="Space">
+            <PillButton className="col-span-2 sm:col-span-1" ring onClick={next} keyHint="Space">
               {last ? 'See my day' : 'Next snap'}
             </PillButton>
           </div>
