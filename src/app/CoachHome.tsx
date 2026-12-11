@@ -8,6 +8,7 @@ import {
   Sheet as SheetIcon,
   Users,
   type LucideIcon,
+  Crosshair,
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { CoachLayout } from './CoachLayout'
@@ -54,6 +55,12 @@ function destinations(): Destination[] {
     label: 'Draw a play',
     blurb: 'Tokens, routes and blocks on a field',
     icon: PenLine,
+  })
+  list.push({
+    to: '/read',
+    label: 'QB reads',
+    blurb: 'Players read the coverage on your plays, graded by the reads you set',
+    icon: Crosshair,
   })
   return list
 }

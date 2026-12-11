@@ -54,6 +54,14 @@ const router = createBrowserRouter([
       { path: '/homework/:assignmentId', element: <HomeworkPage /> },
       { path: '/learn', element: <CoursePage /> },
       { path: '/learn/:slug', element: <LessonPage /> },
+      // The QB read game: the Daily Read and the team's own plays against each coverage.
+      {
+        path: '/read',
+        lazy: async () => {
+          const { ReadPage } = await import('../read/ReadPage')
+          return { Component: ReadPage }
+        },
+      },
       // Draw a play, optionally into a playbook: /diagram?playbook=<folder id>.
       {
         path: '/diagram',

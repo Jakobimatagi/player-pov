@@ -46,6 +46,7 @@ import type { PlayFile, Team } from '../play/types'
 import { boardLayout, boardOrder, type BoardPlayer } from './board'
 import { DEMO_DEFENSE_ID, DEMO_PLAY_NAME, demoDefense, demoPlay, demoRules } from './demo'
 import { PlayBoard, type SlotStatus } from './PlayBoard'
+import { ReadKeyPanel } from './ReadKeyPanel'
 import { RuleEditor, RuleView, VariantEditor } from './RuleEditor'
 import './playsheet.css'
 
@@ -625,6 +626,15 @@ export function PlaySheetPage() {
               ) : null}
             </div>
           </div>
+          {ready.side === 'offense' ? (
+            <ReadKeyPanel
+              playId={ready.id}
+              teamId={ready.teamId}
+              file={ready.file}
+              editable={canEditPlayer('offense')}
+              fixture={fixture}
+            />
+          ) : null}
         </>
       ) : null}
     </CoachLayout>

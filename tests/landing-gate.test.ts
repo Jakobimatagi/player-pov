@@ -23,6 +23,15 @@ describe('landing gate', () => {
     expect(showLanding({ ...visitor, search: '?home=coach' })).toBe(false)
   })
 
+  it('shows the landing page for links to its own sections', () => {
+    expect(showLanding({ ...visitor, hash: '#plans' })).toBe(true)
+    expect(showLanding({ ...visitor, hash: '#faq' })).toBe(true)
+    expect(showLanding({ ...visitor, hash: '#plans=1' })).toBe(false)
+    expect(showLanding({ ...visitor, hash: '#plans', storageKeys: ['sb-x-auth-token'] })).toBe(
+      false,
+    )
+  })
+
   it('keeps the engine viewer when there is no backend', () => {
     expect(showLanding({ ...visitor, backend: false })).toBe(false)
   })
