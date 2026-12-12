@@ -194,6 +194,8 @@ function Sidebar({
             } as React.CSSProperties
           }
           side={side}
+          onOpenAutoFocus={focusCurrentItem}
+          onCloseAutoFocus={focusTrigger}
         >
           <SheetHeader className="sr-only">
             <SheetTitle>Sidebar</SheetTitle>
@@ -249,6 +251,29 @@ function Sidebar({
       </div>
     </div>
   )
+}
+
+/**
+ * Opening the mobile drawer focuses the current page's nav item (or the first one). Left to
+ * itself the dialog skips links and lands on the first button, the account menu at the bottom.
+ */
+function focusCurrentItem(event: Event) {
+  const content = event.currentTarget
+  if (!(content instanceof HTMLElement)) return
+  const item =
+    content.querySelector<HTMLElement>('[data-sidebar="menu-button"][data-active="true"]') ??
+    content.querySelector<HTMLElement>('[data-sidebar="menu-button"]')
+  if (item == null) return
+  event.preventDefault()
+  item.focus()
+}
+
+/** Closing the mobile drawer puts focus back on the button that opens it. */
+function focusTrigger(event: Event) {
+  const trigger = document.querySelector<HTMLElement>('[data-sidebar="trigger"]')
+  if (trigger == null) return
+  event.preventDefault()
+  trigger.focus()
 }
 
 function SidebarTrigger({ className, onClick, ...props }: React.ComponentProps<typeof Button>) {

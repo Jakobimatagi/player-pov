@@ -1,3 +1,4 @@
+import { useSyncExternalStore } from 'react'
 import { ChevronsUpDown, LogOut, MonitorOff } from 'lucide-react'
 import { useNavigate } from 'react-router'
 import { Avatar, AvatarFallback } from '@/components/ui/avatar'
@@ -10,10 +11,11 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import { initialsOf } from '@/lib/initials'
-import { signOut } from '../auth/session'
+import { accountName } from '../auth/displayName'
+import { getAuthSnap, signOut, subscribeAuth } from '../auth/session'
 
 export function AccountMenu({
-  name,
+  name: given,
   variant = 'avatar',
 }: {
   name: string
@@ -21,6 +23,11 @@ export function AccountMenu({
   variant?: 'avatar' | 'sidebar'
 }) {
   const navigate = useNavigate()
+  const user = useSyncExternalStore(subscribeAuth, getAuthSnap, getAuthSnap).session?.user
+  // The display name when there is one, so the initials match the Members list.
+  const name = accountName(given, user)
+  // Under the display name, the email it signs in with.
+  const email = name !== given ? given : null
   const initials = initialsOf(name)
 
   async function out(scope: 'local' | 'global') {
@@ -63,8 +70,11 @@ export function AccountMenu({
         side={variant === 'sidebar' ? 'top' : 'bottom'}
         className="w-60"
       >
-        <DropdownMenuLabel className="truncate font-normal text-muted-foreground">
-          {name}
+        <DropdownMenuLabel className="grid font-normal">
+          <span className="truncate text-foreground">{name}</span>
+          {email != null ? (
+            <span className="truncate text-xs text-muted-foreground">{email}</span>
+          ) : null}
         </DropdownMenuLabel>
         <DropdownMenuSeparator />
         <DropdownMenuItem onSelect={() => void out('local')}>
