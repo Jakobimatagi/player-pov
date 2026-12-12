@@ -12,6 +12,9 @@ export const SIGNUP_SENT =
   'If this address is new to Scheme HQ, a confirmation link is on its way. If it already has an account, no email is sent: log in, or reset your password.'
 export const FORGOT_SENT = 'If that email has an account, a link is on its way'
 export const RESET_EXPIRED = 'This link has expired'
+/** Why a fresh reset link can already be used up. Shown under RESET_EXPIRED. */
+export const RESET_EXPIRED_HINT =
+  'Some email apps open links to check them, which uses them up. Send a new one and open it from the email.'
 export const SESSION_EXPIRED = 'Session expired, sign in again.'
 export const SIGNED_OUT = "You're signed out."
 export const INVITE_INVALID =
@@ -46,6 +49,17 @@ export function passwordIssue(password: string, confirm: string): string | null 
   if (password.length < 10) return 'Use at least 10 characters'
   if (password !== confirm) return 'Passwords do not match'
   return null
+}
+
+/**
+ * A reset link that carries its one-time token as token_hash. The token is used only when
+ * the person presses Continue, so a mail scanner that opens the link does not use it up, and
+ * the link works in any browser (no PKCE verifier needed).
+ */
+export function recoveryToken(search: string): string | null {
+  const query = new URLSearchParams(search)
+  const hash = query.get('token_hash') ?? ''
+  return hash !== '' && query.get('type') === 'recovery' ? hash : null
 }
 
 export function linkExpired(search: string, hash: string): boolean {

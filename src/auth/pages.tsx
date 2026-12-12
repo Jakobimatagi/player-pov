@@ -12,6 +12,8 @@ import {
   passwordIssue,
   reloadMembership,
   RESET_EXPIRED,
+  RESET_EXPIRED_HINT,
+  recoveryToken,
   safeNext,
   SESSION_EXPIRED,
   SIGNED_OUT,
@@ -265,7 +267,26 @@ export function ResetPasswordPage() {
   const [confirm, setConfirm] = useState('')
   const [error, setError] = useState<string | null>(null)
   const [done, setDone] = useState(false)
-  const expired = linkExpired(window.location.search, window.location.hash)
+  const [token, setToken] = useState(() => recoveryToken(window.location.search))
+  const [tokenFailed, setTokenFailed] = useState(false)
+  const [verifying, setVerifying] = useState(false)
+  const expired = tokenFailed || linkExpired(window.location.search, window.location.hash)
+
+  async function continueReset() {
+    if (supabase == null || token == null) return
+    setVerifying(true)
+    const { error: verifyError } = await supabase.auth.verifyOtp({
+      token_hash: token,
+      type: 'recovery',
+    })
+    setVerifying(false)
+    window.history.replaceState(null, '', window.location.pathname)
+    if (verifyError) {
+      setTokenFailed(true)
+      return
+    }
+    setToken(null)
+  }
 
   async function onSubmit(event: FormEvent) {
     event.preventDefault()
@@ -293,9 +314,27 @@ export function ResetPasswordPage() {
         <p className="auth-error" role="alert">
           {RESET_EXPIRED}
         </p>
+        <p className="auth-note">{RESET_EXPIRED_HINT}</p>
         <Link className="auth-submit auth-submit-link" to="/forgot-password">
           Send a new one
         </Link>
+      </AuthScreen>
+    )
+  }
+
+  if (token != null) {
+    return (
+      <AuthScreen>
+        <h1>Reset password</h1>
+        <p className="auth-note">Continue to choose a new password.</p>
+        <button
+          type="button"
+          className="auth-submit"
+          disabled={verifying}
+          onClick={() => void continueReset()}
+        >
+          Continue
+        </button>
       </AuthScreen>
     )
   }
