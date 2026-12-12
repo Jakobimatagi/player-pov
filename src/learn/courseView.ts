@@ -4,6 +4,18 @@ export const COURSE_TITLE = 'Football IQ'
 export const COURSE_TAGLINE =
   'Learn the language your coaches use, so the playbook makes sense the first time.'
 
+/**
+ * True while the reader's team role is still being read (the session, then its membership).
+ * Until then the course frame can't tell a coach (sidebar) from a player (plain header).
+ */
+export function roleLoading(snap: {
+  ready: boolean
+  session: unknown
+  membershipLoaded: boolean
+}): boolean {
+  return !snap.ready || (snap.session != null && !snap.membershipLoaded)
+}
+
 export interface CourseModule {
   position: number
   title: string

@@ -2,6 +2,7 @@ import { useState, type FormEvent } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router'
 import { supabase } from '../data/supabase'
 import { AuthField, AuthScreen } from './AuthScreen'
+import { useSignedInRedirect } from './useSignedInRedirect'
 import {
   CONFIRM_EMAIL,
   SIGNUP_SENT,
@@ -34,6 +35,8 @@ export function LoginPage() {
   const next = safeNext(params.get('next'))
   const banner = params.get('expired') === '1' ? SESSION_EXPIRED : null
   const signedOut = params.get('signedout') === '1'
+  // Already signed in: go where they were headed instead of showing the form.
+  const hold = useSignedInRedirect(next)
 
   async function onSubmit(event: FormEvent) {
     event.preventDefault()
@@ -58,6 +61,8 @@ export function LoginPage() {
     if (supabase == null || email === '') return
     await supabase.auth.resend({ type: 'signup', email })
   }
+
+  if (hold) return <p className="loading-line">Loading…</p>
 
   return (
     <AuthScreen banner={banner ?? undefined} hint="Players need an invite from their coach.">
@@ -114,6 +119,7 @@ export function SignupPage() {
   const [error, setError] = useState<string | null>(null)
   const [sent, setSent] = useState(false)
   const [pending, setPending] = useState(false)
+  const hold = useSignedInRedirect('/')
 
   async function onSubmit(event: FormEvent) {
     event.preventDefault()
@@ -147,6 +153,8 @@ export function SignupPage() {
     if (supabase == null) return
     await supabase.auth.resend({ type: 'signup', email })
   }
+
+  if (hold) return <p className="loading-line">Loading…</p>
 
   return (
     <AuthScreen hint="Players need an invite from their coach.">
