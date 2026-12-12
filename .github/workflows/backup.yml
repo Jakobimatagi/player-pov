@@ -17,12 +17,15 @@ jobs:
       - uses: supabase/setup-cli@v1
         with:
           version: 2.121.0
+      # The recipient key is post-quantum (age1pq1...), which age reads natively from v1.3.0.
+      # v1.2.1 looked for an age-plugin-pq binary and failed every run.
       - name: Install age
         run: |
-          curl -sSfL -o /tmp/age.tar.gz "https://github.com/FiloSottile/age/releases/download/v1.2.1/age-v1.2.1-linux-amd64.tar.gz"
-          echo "7df45a6cc87d4da11cc03a539a7470c15b1041ab2b396af088fe9990f7c79d50  /tmp/age.tar.gz" | sha256sum -c
+          curl -sSfL -o /tmp/age.tar.gz "https://github.com/FiloSottile/age/releases/download/v1.4.0/age-v1.4.0-linux-amd64.tar.gz"
+          echo "63d2f666efd5456eff86c956449ecb322f2b6eb6c5a5af4714ebb318650867cd  /tmp/age.tar.gz" | sha256sum -c
           tar -xzf /tmp/age.tar.gz -C /tmp
           sudo mv /tmp/age/age /usr/local/bin/age
+          age --version
       - name: Dump, gzip, and encrypt
         env:
           SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
