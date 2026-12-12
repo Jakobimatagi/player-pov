@@ -43,6 +43,7 @@ import {
   demoProgress,
   demoTotals,
 } from './demoActivity'
+import { playersEmptyState, weekHeading } from './activityView'
 import { TeamShell } from './TeamShell'
 
 interface Dashboard {
@@ -133,6 +134,8 @@ export function ActivityPage({ now: nowProp }: { now?: Date }) {
     [data, now],
   )
   const shown = sortRows(filterRows(rows, filter, data?.progress ?? []), sort)
+  const emptyState = playersEmptyState(rows.length, shown.length)
+  const heading = weekHeading(week, weekIndex)
   const summary = summarize(shown)
   const assignments = followUps(data?.progress ?? [], data?.players ?? [], now)
   const visibleFollowUps =
@@ -159,8 +162,9 @@ export function ActivityPage({ now: nowProp }: { now?: Date }) {
           >
             <ChevronLeft className="size-4" />
           </button>
-          <span className="min-w-36 px-2 text-center text-sm font-medium" data-testid="week-label">
-            {weekIndex === 0 ? 'This week' : week.label}
+          <span className="min-w-36 px-2 text-center leading-tight" data-testid="week-label">
+            <span className="block text-sm font-medium">{heading.title}</span>
+            <span className="block text-xs text-muted-foreground">{heading.range}</span>
           </span>
           <button
             type="button"
@@ -285,7 +289,18 @@ export function ActivityPage({ now: nowProp }: { now?: Date }) {
             <h2 id="activity-players" className="mb-3 text-base font-semibold">
               Players
             </h2>
-            {shown.length === 0 ? (
+            {emptyState === 'no-accounts' ? (
+              <div className="rounded-xl border border-dashed p-4 text-sm text-muted-foreground">
+                <p className="font-medium text-foreground">No players on the app yet.</p>
+                <p className="mt-1">
+                  Players show up here once they accept an invite and make an account. Names typed
+                  into the roster sheet don&apos;t count until then.{' '}
+                  <Link to="/team" className="font-medium text-primary hover:underline">
+                    Invite players on the Team page
+                  </Link>
+                </p>
+              </div>
+            ) : emptyState === 'filtered' ? (
               <p className="text-sm text-muted-foreground">No players match these filters.</p>
             ) : (
               <>

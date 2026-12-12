@@ -88,6 +88,17 @@ export function DepthChartPage() {
     }
   }
 
+  // Open cards for every spot would look like an empty chart, so wait for the roster.
+  if (team.loading) {
+    return (
+      <TeamShell title="Depth chart" snap={snap} demo={demo} wide>
+        <p className="loading-line" role="status">
+          Loading…
+        </p>
+      </TeamShell>
+    )
+  }
+
   return (
     <TeamShell title="Depth chart" snap={snap} demo={demo} wide>
       <div className="roster-filters" role="group" aria-label="Unit">
@@ -116,20 +127,19 @@ export function DepthChartPage() {
           ))}
         </div>
       ) : null}
-      {team.loading ? <p className="loading-line">Loading…</p> : null}
       {team.error ? <p className="auth-error">{team.error}</p> : null}
       {notes.error ? <p className="auth-error">{notes.error}</p> : null}
-      {!team.loading ? (
-        <p className="depth-summary">
-          {empty === 0
-            ? 'Every position has a starter.'
-            : `${empty} open ${empty === 1 ? 'spot' : 'spots'}.`}{' '}
-          Click a position to set who plays there.
-          {!editable
-            ? ` View only: the ${SIDE_LABEL[group].toLowerCase()} coordinator or head coach sets this.`
-            : ''}
-        </p>
-      ) : null}
+      <p className="depth-summary">
+        {empty === 0
+          ? 'Every position has a starter.'
+          : `${empty} open ${empty === 1 ? 'spot' : 'spots'}.`}{' '}
+        {editable
+          ? 'Select a position to set who plays there.'
+          : 'Select a position to see who plays there.'}
+        {!editable
+          ? ` View only: the ${SIDE_LABEL[group].toLowerCase()} coordinator or head coach sets this.`
+          : ''}
+      </p>
       {unit === 'pat' && editable ? (
         <div className="depth-actions">
           <button type="button" className="playbook-action" onClick={() => void copyFieldGoal()}>
@@ -253,6 +263,7 @@ function SlotPanel({
   const headingId = useId()
   const elsewhere = slotsByPlayer(depth, slotDisplay)
   const { suggested, others } = depthCandidates(slot, players, ids)
+  const allPlaced = players.length > 0 && suggested.length + others.length === 0
 
   async function save(next: string[]) {
     setBusy(true)
@@ -355,7 +366,7 @@ function SlotPanel({
           <span>Add to {slot.label}</span>
           <select
             value=""
-            disabled={busy || players.length === 0}
+            disabled={busy || players.length === 0 || allPlaced}
             aria-label={`Add a player at ${slot.name}`}
             onChange={(event) => {
               const id = event.currentTarget.value
@@ -363,7 +374,11 @@ function SlotPanel({
             }}
           >
             <option value="">
-              {players.length === 0 ? 'Add players on the Roster sheet first' : 'Choose a player…'}
+              {players.length === 0
+                ? 'Add players on the Roster sheet first'
+                : allPlaced
+                  ? `Everyone on the roster is already at ${slot.label}`
+                  : 'Choose a player…'}
             </option>
             {suggested.length > 0 ? (
               <optgroup label={`Plays ${slot.suggest.join(' / ')}`}>

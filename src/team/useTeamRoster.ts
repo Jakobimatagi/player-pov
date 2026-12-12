@@ -172,7 +172,8 @@ export function useTeamRoster() {
   return {
     snap,
     demo,
-    loading: loadedKey == null || (!demo && loadedKey !== teamId),
+    // With no team (membership loaded, none found) there is nothing to wait for.
+    loading: !demo && (teamId == null ? !snap.membershipLoaded : loadedKey !== teamId),
     error,
     players,
     depth,
