@@ -7,6 +7,9 @@ export const LAST_ACTIVE_KEY = 'last_active'
 
 export const LOGIN_ERROR = 'Email or password is incorrect'
 export const CONFIRM_EMAIL = 'Confirm your email first'
+/** After sign-up. Same text whether or not the address already has an account, so it reveals nothing. */
+export const SIGNUP_SENT =
+  'If this address is new to Scheme HQ, a confirmation link is on its way. If it already has an account, no email is sent: log in, or reset your password.'
 export const FORGOT_SENT = 'If that email has an account, a link is on its way'
 export const RESET_EXPIRED = 'This link has expired'
 export const SESSION_EXPIRED = 'Session expired, sign in again.'

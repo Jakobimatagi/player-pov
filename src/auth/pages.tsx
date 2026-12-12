@@ -4,6 +4,7 @@ import { supabase } from '../data/supabase'
 import { AuthField, AuthScreen } from './AuthScreen'
 import {
   CONFIRM_EMAIL,
+  SIGNUP_SENT,
   FORGOT_SENT,
   INVITE_INVALID,
   linkExpired,
@@ -149,11 +150,19 @@ export function SignupPage() {
     <AuthScreen hint="Players need an invite from their coach.">
       {sent ? (
         <div>
-          <h1>Confirm your email</h1>
-          <p className="auth-note">{CONFIRM_EMAIL}</p>
+          <h1>Check your email</h1>
+          <p className="auth-note">
+            Sent to <strong>{email}</strong>. {SIGNUP_SENT}
+          </p>
           <button type="button" className="auth-submit" onClick={() => void resend()}>
             Resend confirmation
           </button>
+          <Link className="auth-textlink" to="/login">
+            Log in
+          </Link>
+          <Link className="auth-textlink" to="/forgot-password">
+            Forgot password?
+          </Link>
         </div>
       ) : (
         <form onSubmit={onSubmit}>
