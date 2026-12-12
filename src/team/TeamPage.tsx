@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import { useSyncExternalStore } from 'react'
 import { Navigate, useSearchParams } from 'react-router'
 import { getAuthSnap, startAuth, subscribeAuth } from '../auth/session'
@@ -22,6 +22,7 @@ import {
 import { initialsOf } from '@/lib/initials'
 import { cn } from '@/lib/utils'
 import { CoachLayout } from '../app/CoachLayout'
+import { inviteNeedsConsent, inviteProblem, removeBlocked } from './members'
 import { TeamTabs } from './TeamShell'
 import { accountLabel } from '@/lib/account'
 import './team.css'
@@ -114,6 +115,12 @@ function roleLabel(role: TeamRole): string {
   return 'Head coach'
 }
 
+/** Steps that take someone off the team or lose data ask once more before they run. */
+type Destructive = 'remove' | 'delete' | 'revoke'
+
+const FOCUSABLE =
+  'button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [href], [tabindex]:not([tabindex="-1"])'
+
 function useAuth() {
   return useSyncExternalStore(subscribeAuth, getAuthSnap, getAuthSnap)
 }
@@ -138,8 +145,18 @@ export function TeamPage() {
   const [menuId, setMenuId] = useState<string | null>(null)
   const [consent, setConsent] = useState(false)
   const [inviteRole, setInviteRole] = useState('player')
+  const [inviteName, setInviteName] = useState('')
+  const [inviteEmail, setInviteEmail] = useState('')
   const [notice, setNotice] = useState<string | null>(null)
+  const [loaded, setLoaded] = useState(fixture)
+  const [loadError, setLoadError] = useState<string | null>(null)
+  const [confirm, setConfirm] = useState<{ id: string; action: Destructive } | null>(null)
+  const dialogRef = useRef<HTMLElement | null>(null)
+  const inviteTitleId = useId()
+  const inviteHintId = useId()
+  const removeHintId = useId()
   const headCoach = !playerView && (fixture || snap.role === 'head_coach')
+  const loading = !fixture && !loaded
 
   useEffect(() => {
     startAuth()
@@ -150,16 +167,43 @@ export function TeamPage() {
     setMenuId(null)
     setInviteOpen(false)
   }
+  const openMenu = (id: string) => {
+    setConfirm(null)
+    setMenuId(id)
+  }
+  // The invite form and the actions menu are modal: focus moves in, Tab stays inside, Escape
+  // closes, and focus goes back to the button that opened them.
   useEffect(() => {
     if (!sheetOpen) return
+    const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null
+    const focusables = () =>
+      Array.from<HTMLElement>(dialogRef.current?.querySelectorAll<HTMLElement>(FOCUSABLE) ?? [])
+    focusables()[0]?.focus()
     const onKey = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
         setMenuId(null)
         setInviteOpen(false)
+        return
+      }
+      if (event.key !== 'Tab') return
+      const items = focusables()
+      const first = items[0]
+      const last = items[items.length - 1]
+      if (first == null || last == null) return
+      const inside = dialogRef.current?.contains(document.activeElement) ?? false
+      if (event.shiftKey && (document.activeElement === first || !inside)) {
+        event.preventDefault()
+        last.focus()
+      } else if (!event.shiftKey && (document.activeElement === last || !inside)) {
+        event.preventDefault()
+        first.focus()
       }
     }
     window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
+    return () => {
+      window.removeEventListener('keydown', onKey)
+      if (opener?.isConnected) opener.focus()
+    }
   }, [sheetOpen])
 
   useEffect(() => {
@@ -168,10 +212,15 @@ export function TeamPage() {
     const client = supabase
     void (async () => {
       if (playerView) {
-        const { data } = await client
+        const { data, error } = await client
           .from('roster_public')
           .select('user_id, display_name, position, role')
-        if (dead || data == null) return
+        if (dead) return
+        setLoaded(true)
+        if (data == null) {
+          setLoadError(error?.message ?? 'Could not load the team.')
+          return
+        }
         setRows(
           data.map((row) => ({
             id: row.user_id,
@@ -185,12 +234,17 @@ export function TeamPage() {
         )
         return
       }
-      const [{ data: members }, { data: profiles }, { data: invites }] = await Promise.all([
+      const [{ data: members, error }, { data: profiles }, { data: invites }] = await Promise.all([
         client.from('memberships').select('user_id, role, position, coordinates, coach_groups'),
         client.from('profiles').select('user_id, display_name'),
         client.from('invites').select('id, display_name, role, position, accepted_at, expires_at'),
       ])
-      if (dead || members == null) return
+      if (dead) return
+      setLoaded(true)
+      if (members == null) {
+        setLoadError(error?.message ?? 'Could not load the team.')
+        return
+      }
       const names = new Map(
         (profiles ?? []).map((profile) => [profile.user_id, profile.display_name]),
       )
@@ -239,6 +293,19 @@ export function TeamPage() {
   const menuRow = rows.find((row) => row.id === menuId) ?? null
   const onlyHeadCoach =
     rows.filter((row) => row.roleCode === 'head_coach' && row.status === 'Active').length <= 1
+  const menuIsSelf = menuRow != null && menuRow.id === snap.session?.user.id
+  const menuBlocked = menuRow == null ? null : removeBlocked(menuRow, rows, menuIsSelf)
+  const confirming = confirm != null && confirm.id === menuId ? confirm.action : null
+  const problem = inviteProblem({
+    name: inviteName,
+    email: inviteEmail,
+    role: inviteRole,
+    consent,
+  })
+  const removedNotice = (row: Row) =>
+    row.id === snap.session?.user.id
+      ? 'You no longer have access to this team'
+      : `${row.name} was removed from the team.`
 
   async function sendInvite(form: FormData) {
     if (supabase == null || snap.session == null || snap.teamId == null) {
@@ -247,18 +314,23 @@ export function TeamPage() {
       return
     }
     const role = String(form.get('role') ?? 'player')
-    if (role === 'player' && !consent) return
+    if (problem != null) return
     const { error } = await supabase.functions.invoke('invite-member', {
       body: {
         teamId: snap.teamId,
-        email: String(form.get('email') ?? ''),
-        name: String(form.get('name') ?? ''),
+        email: inviteEmail.trim(),
+        name: inviteName.trim(),
         role,
         position: String(form.get('position') ?? '') || null,
-        consent,
+        consent: inviteNeedsConsent(role) && consent,
       },
     })
     setNotice(error ? await functionError(error) : 'Invite sent.')
+    if (!error) {
+      setInviteName('')
+      setInviteEmail('')
+      setConsent(false)
+    }
     setInviteOpen(false)
   }
 
@@ -332,7 +404,7 @@ export function TeamPage() {
             item.id === row.id ? { ...item, status: 'Removed', kind: 'player' } : item,
           ),
         )
-        setNotice('You no longer have access to this team')
+        setNotice(removedNotice(row))
         setMenuId(null)
         return
       }
@@ -371,7 +443,7 @@ export function TeamPage() {
     }
     if (action === 'remove') {
       const { error } = await supabase.rpc('remove_member', { p_team: teamId, p_user: row.id })
-      setNotice(error ? error.message : 'You no longer have access to this team')
+      setNotice(error ? error.message : removedNotice(row))
       if (!error) {
         setRows((current) =>
           current.map((item) =>
@@ -431,141 +503,196 @@ export function TeamPage() {
       {playerView ? (
         <p className="mb-4 text-sm text-muted-foreground">Names and positions only.</p>
       ) : null}
-      <div
-        className="mb-4 grid w-full grid-cols-4 gap-1 rounded-lg bg-muted p-1 sm:inline-flex sm:w-auto"
-        role="tablist"
-        aria-label="Filter members"
-      >
-        {(['All', 'Coaches', 'Players', 'Pending'] as const).map((item) => (
-          <button
-            key={item}
-            type="button"
-            aria-pressed={filter === item}
-            onClick={() => setFilter(item)}
-            className={cn(
-              'inline-flex h-9 min-w-11 items-center justify-center gap-1.5 rounded-md px-2 text-sm sm:px-3 font-medium text-muted-foreground transition-colors hover:text-foreground',
-              filter === item && 'bg-background text-foreground shadow-sm',
-            )}
+      {loading ? (
+        <p className="py-10 text-center text-sm text-muted-foreground" role="status">
+          Loading team…
+        </p>
+      ) : (
+        <>
+          <div
+            className="mb-4 grid w-full grid-cols-4 gap-1 rounded-lg bg-muted p-1 sm:inline-flex sm:w-auto"
+            role="tablist"
+            aria-label="Filter members"
           >
-            {item}
-            <span className="text-xs text-muted-foreground tabular-nums">{filterCounts[item]}</span>
-          </button>
-        ))}
-      </div>
+            {(['All', 'Coaches', 'Players', 'Pending'] as const).map((item) => (
+              <button
+                key={item}
+                type="button"
+                aria-pressed={filter === item}
+                onClick={() => setFilter(item)}
+                className={cn(
+                  'inline-flex h-9 min-w-11 items-center justify-center gap-1.5 rounded-md px-2 text-sm sm:px-3 font-medium text-muted-foreground transition-colors hover:text-foreground',
+                  filter === item && 'bg-background text-foreground shadow-sm',
+                )}
+              >
+                {item}
+                <span className="text-xs text-muted-foreground tabular-nums">
+                  {filterCounts[item]}
+                </span>
+              </button>
+            ))}
+          </div>
 
-      <div className="hidden overflow-hidden rounded-xl border bg-card md:block">
-        <Table>
-          <TableHeader>
-            <TableRow className="hover:bg-transparent">
-              <TableHead className="pl-4">Name</TableHead>
-              <TableHead>Role</TableHead>
-              <TableHead>Position</TableHead>
-              <TableHead>Status</TableHead>
-              <TableHead className="w-12">
-                <span className="sr-only">Actions</span>
-              </TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {shown.map((row) => (
-              <TableRow key={row.id}>
-                <TableCell className="pl-4">
-                  <div className="flex items-center gap-3">
-                    <MemberAvatar name={row.name} />
-                    <div className="min-w-0">
-                      <p className="truncate font-medium">{row.name}</p>
-                      {row.email ? (
-                        <p className="truncate text-xs text-muted-foreground">{row.email}</p>
+          <div className="hidden overflow-hidden rounded-xl border bg-card md:block">
+            <Table>
+              <TableHeader>
+                <TableRow className="hover:bg-transparent">
+                  <TableHead className="pl-4">Name</TableHead>
+                  <TableHead>Role</TableHead>
+                  <TableHead>Position</TableHead>
+                  <TableHead>Status</TableHead>
+                  <TableHead className="w-12">
+                    <span className="sr-only">Actions</span>
+                  </TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {shown.map((row) => (
+                  <TableRow key={row.id}>
+                    <TableCell className="pl-4">
+                      <div className="flex items-center gap-3">
+                        <MemberAvatar name={row.name} />
+                        <div className="min-w-0">
+                          <p className="truncate font-medium">{row.name}</p>
+                          {row.email ? (
+                            <p className="truncate text-xs text-muted-foreground">{row.email}</p>
+                          ) : null}
+                        </div>
+                      </div>
+                    </TableCell>
+                    <TableCell className="text-muted-foreground">
+                      {row.role}
+                      {row.groups != null && row.groups.length > 0
+                        ? ` · ${row.groups.join(', ')}`
+                        : ''}
+                    </TableCell>
+                    <TableCell>
+                      {row.position === '—' ? (
+                        <span className="text-muted-foreground">—</span>
+                      ) : (
+                        <Badge variant="secondary">{row.position}</Badge>
+                      )}
+                    </TableCell>
+                    <TableCell>
+                      <StatusBadge status={row.status} />
+                    </TableCell>
+                    <TableCell className="pr-3 text-right">
+                      {headCoach ? (
+                        <Button
+                          variant="ghost"
+                          size="icon-lg"
+                          aria-label={`Actions for ${row.name}`}
+                          onClick={() => openMenu(row.id)}
+                        >
+                          <MoreHorizontal />
+                        </Button>
                       ) : null}
-                    </div>
-                  </div>
-                </TableCell>
-                <TableCell className="text-muted-foreground">
-                  {row.role}
-                  {row.groups != null && row.groups.length > 0 ? ` · ${row.groups.join(', ')}` : ''}
-                </TableCell>
-                <TableCell>
-                  {row.position === '—' ? (
-                    <span className="text-muted-foreground">—</span>
-                  ) : (
-                    <Badge variant="secondary">{row.position}</Badge>
-                  )}
-                </TableCell>
-                <TableCell>
-                  <StatusBadge status={row.status} />
-                </TableCell>
-                <TableCell className="pr-3 text-right">
-                  {headCoach ? (
-                    <Button
-                      variant="ghost"
-                      size="icon-lg"
-                      aria-label={`Actions for ${row.name}`}
-                      onClick={() => setMenuId(row.id)}
-                    >
-                      <MoreHorizontal />
-                    </Button>
-                  ) : null}
-                </TableCell>
-              </TableRow>
+                    </TableCell>
+                  </TableRow>
+                ))}
+                {shown.length === 0 ? (
+                  <TableRow className="hover:bg-transparent">
+                    <TableCell colSpan={5} className="py-10 text-center text-muted-foreground">
+                      Nobody here yet.
+                    </TableCell>
+                  </TableRow>
+                ) : null}
+              </TableBody>
+            </Table>
+          </div>
+
+          <ul className="divide-y overflow-hidden rounded-xl border bg-card md:hidden">
+            {shown.map((row) => (
+              <li key={row.id} className="flex min-h-16 items-center gap-3 px-4 py-3">
+                <MemberAvatar name={row.name} />
+                <div className="min-w-0 flex-1">
+                  <p className="truncate font-medium">{row.name}</p>
+                  <p className="truncate text-xs text-muted-foreground">
+                    {row.role}
+                    {row.groups != null && row.groups.length > 0
+                      ? ` · ${row.groups.join(', ')}`
+                      : ''}
+                  </p>
+                </div>
+                {row.position === '—' ? null : <Badge variant="secondary">{row.position}</Badge>}
+                <StatusDot status={row.status} />
+                {headCoach ? (
+                  <Button
+                    variant="ghost"
+                    size="icon-lg"
+                    className="size-11"
+                    aria-label={`Actions for ${row.name}`}
+                    onClick={() => openMenu(row.id)}
+                  >
+                    <MoreHorizontal />
+                  </Button>
+                ) : null}
+              </li>
             ))}
             {shown.length === 0 ? (
-              <TableRow className="hover:bg-transparent">
-                <TableCell colSpan={5} className="py-10 text-center text-muted-foreground">
-                  Nobody here yet.
-                </TableCell>
-              </TableRow>
+              <li className="px-4 py-10 text-center text-sm text-muted-foreground">
+                Nobody here yet.
+              </li>
             ) : null}
-          </TableBody>
-        </Table>
-      </div>
-
-      <ul className="divide-y overflow-hidden rounded-xl border bg-card md:hidden">
-        {shown.map((row) => (
-          <li key={row.id} className="flex min-h-16 items-center gap-3 px-4 py-3">
-            <MemberAvatar name={row.name} />
-            <div className="min-w-0 flex-1">
-              <p className="truncate font-medium">{row.name}</p>
-              <p className="truncate text-xs text-muted-foreground">
-                {row.role}
-                {row.groups != null && row.groups.length > 0 ? ` · ${row.groups.join(', ')}` : ''}
-              </p>
-            </div>
-            {row.position === '—' ? null : <Badge variant="secondary">{row.position}</Badge>}
-            <StatusDot status={row.status} />
-            {headCoach ? (
-              <Button
-                variant="ghost"
-                size="icon-lg"
-                className="size-11"
-                aria-label={`Actions for ${row.name}`}
-                onClick={() => setMenuId(row.id)}
-              >
-                <MoreHorizontal />
-              </Button>
-            ) : null}
-          </li>
-        ))}
-        {shown.length === 0 ? (
-          <li className="px-4 py-10 text-center text-sm text-muted-foreground">Nobody here yet.</li>
-        ) : null}
-      </ul>
+          </ul>
+        </>
+      )}
+      {loadError ? (
+        <p className="mt-4 text-sm text-destructive" role="alert">
+          {loadError}
+        </p>
+      ) : null}
       {notice ? <p className="mt-4 text-sm text-muted-foreground">{notice}</p> : null}
       {(menuRow && headCoach) || inviteOpen ? (
         <div className="sheet-backdrop" aria-hidden="true" onClick={closeSheets} />
       ) : null}
       {menuRow && headCoach ? (
-        <div className="row-menu" role="menu">
-          {menuRow.status === 'Pending' ? (
+        <div
+          className="row-menu"
+          role="dialog"
+          aria-modal="true"
+          aria-label={`Actions for ${menuRow.name}`}
+          ref={(node) => {
+            dialogRef.current = node
+          }}
+        >
+          {confirming != null ? (
+            <>
+              <p className="text-sm">{confirmText(confirming, menuRow, menuIsSelf)}</p>
+              <button
+                type="button"
+                className="text-destructive"
+                onClick={() => {
+                  setConfirm(null)
+                  void runAction(confirming)
+                }}
+              >
+                {confirming === 'remove'
+                  ? menuIsSelf
+                    ? 'Leave the team'
+                    : `Remove ${menuRow.name}`
+                  : confirming === 'delete'
+                    ? 'Delete their data'
+                    : 'Revoke invite'}
+              </button>
+              <button type="button" autoFocus onClick={() => setConfirm(null)}>
+                Keep
+              </button>
+            </>
+          ) : menuRow.status === 'Pending' ? (
             <>
               <button type="button" onClick={() => void runAction('resend')}>
                 Resend invite
               </button>
-              <button type="button" onClick={() => void runAction('revoke')}>
+              <button
+                type="button"
+                onClick={() => setConfirm({ id: menuRow.id, action: 'revoke' })}
+              >
                 Revoke invite
               </button>
             </>
           ) : menuRow.status === 'Removed' ? (
-            <button type="button" onClick={() => void runAction('delete')}>
+            <button type="button" onClick={() => setConfirm({ id: menuRow.id, action: 'delete' })}>
               Delete player data
             </button>
           ) : (
@@ -619,9 +746,19 @@ export function TeamPage() {
                   </div>
                 </fieldset>
               ) : null}
-              <button type="button" onClick={() => void runAction('remove')}>
-                Remove
+              <button
+                type="button"
+                disabled={menuBlocked != null}
+                aria-describedby={menuBlocked != null ? removeHintId : undefined}
+                onClick={() => setConfirm({ id: menuRow.id, action: 'remove' })}
+              >
+                {menuIsSelf ? 'Leave the team' : 'Remove'}
               </button>
+              {menuBlocked != null ? (
+                <p id={removeHintId} className="text-sm text-muted-foreground">
+                  {menuBlocked}
+                </p>
+              ) : null}
             </>
           )}
           <button type="button" onClick={() => setMenuId(null)}>
@@ -632,19 +769,38 @@ export function TeamPage() {
       {inviteOpen ? (
         <form
           className="invite-sheet"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby={inviteTitleId}
+          ref={(node) => {
+            dialogRef.current = node
+          }}
           onSubmit={(event) => {
             event.preventDefault()
             void sendInvite(new FormData(event.currentTarget))
           }}
         >
-          <h2>Invite</h2>
+          <h2 id={inviteTitleId}>Invite</h2>
           <label className="auth-field">
             <span>Name</span>
-            <input name="name" required />
+            <input
+              name="name"
+              required
+              autoComplete="off"
+              value={inviteName}
+              onChange={(event) => setInviteName(event.target.value)}
+            />
           </label>
           <label className="auth-field">
             <span>Email</span>
-            <input name="email" type="email" required />
+            <input
+              name="email"
+              type="email"
+              required
+              autoComplete="off"
+              value={inviteEmail}
+              onChange={(event) => setInviteEmail(event.target.value)}
+            />
           </label>
           <label className="auth-field">
             <span>Role</span>
@@ -662,21 +818,28 @@ export function TeamPage() {
             <span>Position</span>
             <input name="position" />
           </label>
-          <label className="auth-check">
-            <input
-              type="checkbox"
-              checked={consent}
-              onChange={(event) => setConsent(event.target.checked)}
-            />
-            <span>
-              I confirm this player&apos;s parent/guardian or school has consented to this account
-            </span>
-          </label>
-          {inviteRole === 'player' && !consent ? <p>Confirm consent to invite a player</p> : null}
+          {inviteNeedsConsent(inviteRole) ? (
+            <label className="auth-check">
+              <input
+                type="checkbox"
+                checked={consent}
+                onChange={(event) => setConsent(event.target.checked)}
+              />
+              <span>
+                I confirm this player&apos;s parent/guardian or school has consented to this account
+              </span>
+            </label>
+          ) : null}
+          {problem != null ? (
+            <p id={inviteHintId} className="text-sm text-muted-foreground">
+              {problem}
+            </p>
+          ) : null}
           <button
             className="auth-submit"
             type="submit"
-            disabled={inviteRole === 'player' && !consent}
+            disabled={problem != null}
+            aria-describedby={problem != null ? inviteHintId : undefined}
           >
             Send invite
           </button>
@@ -691,6 +854,16 @@ export function TeamPage() {
       ) : null}
     </CoachLayout>
   )
+}
+
+function confirmText(action: Destructive, row: Row, self: boolean): string {
+  if (action === 'revoke') {
+    return `Revoke the invite to ${row.name}? Their invite link stops working.`
+  }
+  if (action === 'delete') return `Delete ${row.name}'s data from this team? This can't be undone.`
+  return self
+    ? 'Leave this team? You lose access right away, and only a head coach can invite you back.'
+    : `Remove ${row.name} from the team? They lose access right away. You can invite them again later.`
 }
 
 function MemberAvatar({ name }: { name: string }) {

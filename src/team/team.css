@@ -40,9 +40,12 @@
     border-radius: 10px;
   }
 
+  /* Sized to fit a 1440px screen with the sidebar open; # and Name stay put when it scrolls. */
   .sheet {
+    --sheet-jersey: 56px;
+    --sheet-name: 160px;
     width: 100%;
-    min-width: 1142px;
+    min-width: 1088px;
     table-layout: fixed;
     border-collapse: collapse;
     font-size: 0.95rem;
@@ -80,6 +83,45 @@
     background: var(--card);
   }
 
+  .sheet .col-jersey,
+  .sheet .col-name {
+    position: sticky;
+    z-index: 1;
+    background: var(--background);
+  }
+
+  .sheet .col-jersey {
+    left: 0;
+  }
+
+  .sheet .col-name {
+    left: var(--sheet-jersey);
+    box-shadow: inset -1px 0 0 var(--border);
+  }
+
+  .sheet th.col-jersey,
+  .sheet th.col-name {
+    z-index: 2;
+    background: var(--card);
+  }
+
+  .sheet tbody tr:hover .col-jersey,
+  .sheet tbody tr:hover .col-name {
+    background: var(--card);
+  }
+
+  /* A sticky cell showing an error sits above the rows under it. */
+  .sheet td:has(.sheet-cell-error) {
+    z-index: 3;
+  }
+
+  @media (max-width: 640px) {
+    .sheet {
+      --sheet-name: 128px;
+      min-width: 1056px;
+    }
+  }
+
   .sheet-cell {
     width: 100%;
     min-height: 40px;
@@ -106,6 +148,55 @@
     background: color-mix(in oklab, var(--danger-subtle) 55%, var(--background));
   }
 
+  .sheet-cell[data-warning='true'] {
+    border-color: color-mix(in oklab, var(--warning) 75%, var(--background));
+  }
+
+  /* Example text, not data: only shown while the cell has focus. */
+  .sheet-cell::placeholder {
+    color: var(--muted-foreground);
+    font-style: italic;
+    opacity: 0.7;
+  }
+
+  .sheet-cell:not(:focus)::placeholder {
+    color: transparent;
+  }
+
+  .sheet-cell-wrap {
+    position: relative;
+    display: block;
+  }
+
+  .sheet-cell-error {
+    position: absolute;
+    top: calc(100% + 2px);
+    left: 0;
+    z-index: 3;
+    padding: 4px 8px;
+    border: 1px solid var(--destructive);
+    border-radius: 6px;
+    background: var(--popover);
+    color: color-mix(in oklab, var(--destructive) 75%, var(--foreground));
+    font-size: 0.8rem;
+    white-space: nowrap;
+    pointer-events: none;
+  }
+
+  .sheet-warning {
+    margin: 0 0 8px;
+    padding: 6px 10px;
+    border: 1px solid color-mix(in oklab, var(--warning) 75%, var(--background));
+    border-radius: 8px;
+    background: color-mix(in oklab, var(--warning-subtle) 55%, var(--background));
+    color: var(--foreground);
+    font-size: 0.9rem;
+  }
+
+  .sheet-add .sheet-warning {
+    margin: 0;
+  }
+
   .sheet-cell:disabled {
     opacity: 0.7;
     cursor: not-allowed;
@@ -116,44 +207,44 @@
   }
 
   .sheet col.c-jersey {
-    width: 64px;
+    width: var(--sheet-jersey);
   }
   .sheet col.c-name {
-    width: 180px;
+    width: var(--sheet-name);
   }
   .sheet col.c-position {
-    width: 88px;
-  }
-  .sheet col.c-gradYear {
-    width: 84px;
-  }
-  .sheet col.c-also {
-    width: 110px;
-  }
-  .sheet col.c-ht {
     width: 76px;
   }
-  .sheet col.c-wt {
+  .sheet col.c-gradYear {
+    width: 80px;
+  }
+  .sheet col.c-also {
+    width: 92px;
+  }
+  .sheet col.c-ht {
     width: 68px;
   }
+  .sheet col.c-wt {
+    width: 60px;
+  }
   .sheet col.c-account {
-    width: 212px;
+    width: 136px;
   }
   .sheet col.c-notes {
-    width: 208px;
+    width: 160px;
+  }
+  .sheet col.c-depthnotes {
+    width: 148px;
   }
   .sheet col.c-actions {
     width: 52px;
   }
 
-  .col-account {
-    white-space: nowrap;
-  }
-
   .sheet-account {
     display: inline-flex;
+    flex-wrap: wrap;
     align-items: center;
-    gap: 6px;
+    gap: 4px;
   }
 
   .sheet-merge {
@@ -351,7 +442,7 @@
   }
 
   /* Phone and tablet: the panel is a bottom sheet above the tab bar. */
-  @media (max-width: 1499px) {
+  @media (max-width: 1199px) {
     .depth-panel {
       position: fixed;
       left: 0;
@@ -366,7 +457,7 @@
     }
   }
 
-  @media (min-width: 768px) and (max-width: 1499px) {
+  @media (min-width: 768px) and (max-width: 1199px) {
     .depth-panel {
       left: auto;
       right: 16px;
@@ -434,6 +525,13 @@
     padding: 0;
   }
 
+  /* First can't go up, last can't go down: make that visible. */
+  .depth-moves .btn:disabled {
+    opacity: 0.35;
+    cursor: not-allowed;
+    box-shadow: none;
+  }
+
   /* Tablet and up: cards sit where the players line up, on a turf field. */
   @media (min-width: 900px) {
     .depth-field {
@@ -483,7 +581,8 @@
     }
   }
 
-  @media (min-width: 1500px) {
+  /* Desktop: the panel sits beside the field instead of over it, so no spot is hidden. */
+  @media (min-width: 1200px) {
     .depth-layout {
       flex-direction: row;
       align-items: flex-start;
@@ -491,12 +590,19 @@
 
     .depth-field {
       flex: 1 1 auto;
+      min-width: 0;
     }
 
     .depth-panel {
-      flex: 0 0 22rem;
+      flex: 0 0 20rem;
       position: sticky;
       top: 16px;
+    }
+  }
+
+  @media (min-width: 1500px) {
+    .depth-panel {
+      flex-basis: 22rem;
     }
   }
 

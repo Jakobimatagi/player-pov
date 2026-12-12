@@ -100,6 +100,7 @@ import {
   KIND_LABEL,
   liveFolders,
   playIdsIn,
+  playNameError,
   subtreePlayCount,
   type Folder,
   type FolderKind,
@@ -370,7 +371,11 @@ export function PlaybookPage() {
 
   async function commitRename(playId: string) {
     const name = draftName.trim()
-    if (name.length < 1) return
+    const problem = playNameError(name)
+    if (problem != null) {
+      setNotice(problem)
+      return
+    }
     if (!fixture) {
       try {
         await renamePlay(playId, name)
@@ -383,6 +388,12 @@ export function PlaybookPage() {
     setRenaming(null)
     setNotice(null)
     setSuccess(null)
+  }
+
+  /** Close a rename form without saving, and drop any complaint about the draft name. */
+  function cancelRename() {
+    setRenaming(null)
+    setNotice(null)
   }
 
   async function commitFolderRename(id: string) {
@@ -982,16 +993,16 @@ export function PlaybookPage() {
                   <input
                     aria-label={`Name for ${folder.name}`}
                     value={draftName}
+                    autoFocus
                     onChange={(event) => setDraftName(event.target.value)}
+                    onKeyDown={(event) => {
+                      if (event.key === 'Escape') cancelRename()
+                    }}
                   />
                   <button type="submit" className="playbook-action">
                     Save name
                   </button>
-                  <button
-                    type="button"
-                    className="playbook-action"
-                    onClick={() => setRenaming(null)}
-                  >
+                  <button type="button" className="playbook-action" onClick={cancelRename}>
                     Cancel
                   </button>
                 </form>
@@ -1123,10 +1134,17 @@ export function PlaybookPage() {
                 <input
                   aria-label={`Name for ${play.name}`}
                   value={draftName}
+                  autoFocus
                   onChange={(event) => setDraftName(event.target.value)}
+                  onKeyDown={(event) => {
+                    if (event.key === 'Escape') cancelRename()
+                  }}
                 />
                 <button type="submit" className="playbook-action">
                   Save name
+                </button>
+                <button type="button" className="playbook-action" onClick={cancelRename}>
+                  Cancel
                 </button>
               </form>
             ) : (

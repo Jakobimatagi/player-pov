@@ -82,6 +82,8 @@ type Load =
 
 const noViewer = () => null
 
+const PUBLISH_GATE_ID = 'sheet-publish-gate'
+
 const DEMO_PLAYER_SLOT = 'h'
 const DEMO_DEFENSE_SLOT = 'fs'
 
@@ -387,6 +389,9 @@ export function PlaySheetPage() {
 
   async function save(player: BoardPlayer, fields: RuleFields) {
     if (ready == null) return
+    // Keep this player on screen: with no position picked, the card follows the first
+    // unanswered one, and finishing this one would swap the card (and its "Saved") away.
+    if (pos !== player.id) select(player.id)
     if (!fixture) {
       await saveRule({
         teamId: ready.teamId,
@@ -501,6 +506,12 @@ export function PlaySheetPage() {
                   type="button"
                   className={published ? 'btn' : 'btn primary'}
                   disabled={publishing || (!published && !isComplete)}
+                  aria-describedby={!published && !isComplete ? PUBLISH_GATE_ID : undefined}
+                  title={
+                    !published && !isComplete
+                      ? 'Answer all 3 A’s and 3 R’s for every position to publish'
+                      : undefined
+                  }
                   onClick={() => void togglePublish()}
                   data-testid="sheet-publish"
                 >
@@ -510,7 +521,7 @@ export function PlaySheetPage() {
             </span>
           </div>
           {staff && !published && !isComplete ? (
-            <p className="sheet-gate" data-testid="sheet-gate">
+            <p className="sheet-gate" id={PUBLISH_GATE_ID} data-testid="sheet-gate">
               Players can’t see this play yet. Answer all six for{' '}
               {completion.incomplete
                 .map((slot) => ours.find((p) => p.id === slot)?.label ?? slot)
@@ -903,6 +914,7 @@ function PositionCard({
             editable={editable}
             required={player.ours}
             side={player.team}
+            position={player.position}
             onSave={onSaveBase}
           />
         </>

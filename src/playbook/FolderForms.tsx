@@ -2,7 +2,13 @@ import { useId, useRef, useState, type FormEvent } from 'react'
 import { SIDE_LABEL } from '../auth/sides'
 import type { StaffSide } from '../data/database.types'
 import type { PlayRow } from '../data/plays'
-import { folderNameError, KIND_LABEL, type FolderKind } from './folders'
+import {
+  folderNameError,
+  folderNameExample,
+  KIND_LABEL,
+  playNameError,
+  type FolderKind,
+} from './folders'
 import type { Starter } from './starters'
 
 function message(error: unknown, fallback: string): string {
@@ -51,7 +57,7 @@ export function NewFolderForm(props: {
       <input
         className="playbook-search"
         aria-label="Folder name"
-        placeholder="e.g. Lincoln High"
+        placeholder={folderNameExample(kind, side)}
         value={name}
         autoFocus
         onChange={(event) => setName(event.target.value)}
@@ -296,8 +302,7 @@ export function AddPlaysPanel(props: {
       {mode === 'upload' ? (
         <div>
           <p className="folder-hint">
-            A play source (<code>.source.json</code>) or a compiled play file. Each file becomes a
-            new play.
+            Pick one or more saved play files (.json). Each file becomes a new play.
           </p>
           <input
             ref={fileInput}
@@ -329,8 +334,9 @@ export function AddPlaysPanel(props: {
         <form
           onSubmit={(event) => {
             event.preventDefault()
-            if (name.trim().length === 0) {
-              setError('Enter a play name')
+            const problem = playNameError(name)
+            if (problem != null) {
+              setError(problem)
               return
             }
             void run(async () => {
@@ -340,8 +346,7 @@ export function AddPlaysPanel(props: {
           }}
         >
           <p className="folder-hint">
-            An offense lined up in Gun Trips Right with no routes, to fill in once the draw board is
-            in.
+            Starts as an offense lined up in Gun Trips Right, with no routes yet.
           </p>
           <input
             className="playbook-search"

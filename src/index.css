@@ -1258,11 +1258,13 @@
     padding-bottom: 8px;
   }
 
+  /* The count and side wrap under a long name on a phone instead of squeezing it. */
   .folder-open {
     flex: 1 1 12rem;
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
-    gap: 10px;
+    gap: 2px 10px;
     min-height: 44px;
     min-width: 0;
     padding: 0;
@@ -1272,6 +1274,11 @@
     font-size: 1rem;
     text-align: left;
     cursor: pointer;
+  }
+
+  /* Break between words; only a single word wider than the row is split. */
+  .folder-open .playbook-name {
+    overflow-wrap: break-word;
   }
 
   .folder-open:hover .playbook-name {
@@ -1290,7 +1297,8 @@
   }
 
   .folder-meta {
-    flex: none;
+    flex: 0 1 auto;
+    min-width: 0;
     color: var(--muted-foreground);
     font-size: 0.875rem;
   }
