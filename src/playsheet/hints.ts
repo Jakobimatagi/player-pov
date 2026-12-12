@@ -8,14 +8,7 @@ import type { Team } from '../play/types'
  */
 
 export type HintGroup =
-  | 'qb'
-  | 'back'
-  | 'receiver'
-  | 'line'
-  | 'front'
-  | 'backer'
-  | 'corner'
-  | 'safety'
+  'qb' | 'back' | 'receiver' | 'line' | 'front' | 'backer' | 'corner' | 'safety'
 
 type Hints = Record<keyof RuleFields, string>
 
