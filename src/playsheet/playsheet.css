@@ -59,8 +59,14 @@
     align-items: center;
   }
 
-  .sheet-actions .btn:disabled {
-    opacity: 0.5;
+  /* A greyed, dashed outline so a gated Publish can't pass for a live red button. */
+  .sheet-actions .btn:disabled,
+  .sheet-actions .btn.primary:disabled {
+    opacity: 1;
+    border: 1px dashed var(--control);
+    background: var(--muted);
+    color: var(--muted-foreground);
+    box-shadow: none;
     cursor: not-allowed;
   }
 
@@ -135,6 +141,23 @@
     height: auto;
     max-height: 78vh;
     user-select: none;
+  }
+
+  /*
+   * On a phone the whole field squeezes chips to about 12px and the line's chips touch.
+   * Draw the board wide enough for a fingertip per chip and let its frame scroll sideways.
+   */
+  @media (max-width: 640px) {
+    .sheet-board-wrap {
+      overflow-x: auto;
+      overscroll-behavior-x: contain;
+    }
+
+    .play-board {
+      width: 54rem;
+      max-width: none;
+      max-height: none;
+    }
   }
 
   .board-grass {
@@ -497,6 +520,16 @@
   .rule-left {
     font-size: 0.85rem;
     color: var(--muted-foreground);
+  }
+
+  .rule-saved {
+    font-size: 0.85rem;
+    font-weight: 700;
+    color: var(--muted-foreground);
+  }
+
+  .rule-saved[data-state='saved'] {
+    color: var(--success);
   }
 
   /* Facing: the formation the board and the answers are shown against */

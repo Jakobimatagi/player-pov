@@ -11,8 +11,17 @@ import {
   RULE_FIELDS,
 } from '../src/data/rules'
 import { FIELD_WIDTH } from '../src/play/coords'
-import { boardLayout, boardMark, boardOrder, BOARD_MARGIN } from '../src/playsheet/board'
+import {
+  boardLayout,
+  boardMark,
+  boardOrder,
+  BOARD_MARGIN,
+  HIT_RADIUS,
+  hitRadii,
+  TOKEN_RADIUS,
+} from '../src/playsheet/board'
 import { demoPlay } from '../src/playsheet/demo'
+import { hintGroup, ruleHint } from '../src/playsheet/hints'
 import { PlaySheetPage } from '../src/playsheet/PlaySheetPage'
 import { RuleView } from '../src/playsheet/RuleEditor'
 
@@ -141,6 +150,77 @@ function sheet(path: string): string {
   )
 }
 
+describe('board tap areas', () => {
+  const layout = boardLayout(demoPlay(), 'offense')
+  const hits = hitRadii(layout.players)
+  const at = (id: string) => layout.players.find((player) => player.id === id)
+
+  it('gives every player a tap area at least as big as the token', () => {
+    expect(hits.size).toBe(layout.players.length)
+    for (const radius of hits.values()) {
+      expect(radius).toBeGreaterThanOrEqual(TOKEN_RADIUS)
+      expect(radius).toBeLessThanOrEqual(HIT_RADIUS)
+    }
+  })
+
+  it('keeps the line’s tap areas from covering each other', () => {
+    const center = at('c')
+    const guard = at('lg')
+    expect(center).toBeDefined()
+    expect(guard).toBeDefined()
+    if (center == null || guard == null) return
+    const apart = Math.hypot(center.align.x - guard.align.x, center.align.y - guard.align.y)
+    expect((hits.get('c') ?? 0) + (hits.get('lg') ?? 0)).toBeLessThanOrEqual(apart + 0.011)
+    for (const a of layout.players) {
+      for (const b of layout.players) {
+        const ra = hits.get(a.id) ?? 0
+        const rb = hits.get(b.id) ?? 0
+        if (a === b || ra === TOKEN_RADIUS || rb === TOKEN_RADIUS) continue
+        const d = Math.hypot(a.align.x - b.align.x, a.align.y - b.align.y)
+        expect(ra + rb).toBeLessThanOrEqual(d + 0.011)
+      }
+    }
+  })
+})
+
+describe('example answers', () => {
+  it('fits the example to the position', () => {
+    expect(hintGroup('offense', 'WR')).toBe('receiver')
+    expect(hintGroup('offense', 'TE')).toBe('receiver')
+    expect(hintGroup('offense', 'QB')).toBe('qb')
+    expect(hintGroup('offense', 'RB')).toBe('back')
+    expect(hintGroup('offense', 'C')).toBe('line')
+    expect(hintGroup('defense', 'DT')).toBe('front')
+    expect(hintGroup('defense', 'LB')).toBe('backer')
+    expect(hintGroup('defense', 'CB')).toBe('corner')
+    expect(hintGroup('defense', 'S')).toBe('safety')
+  })
+
+  it('falls back on the side, never the other side’s examples', () => {
+    expect(hintGroup('offense')).toBe('receiver')
+    expect(hintGroup('offense', 'K')).toBe('receiver')
+    expect(hintGroup('offense', 'CB')).toBe('receiver')
+    expect(hintGroup('defense', null)).toBe('safety')
+    expect(hintGroup('defense', 'WR')).toBe('safety')
+  })
+
+  it('never shows an offensive player a defensive example', () => {
+    const defense = new Set<string>()
+    for (const position of ['DE', 'LB', 'CB', 'S']) {
+      for (const field of REQUIRED_FIELDS) defense.add(ruleHint(field.key, 'defense', position))
+    }
+    for (const position of ['QB', 'RB', 'WR', 'TE', 'LT', 'C', undefined]) {
+      for (const field of REQUIRED_FIELDS) {
+        const hint = ruleHint(field.key, 'offense', position)
+        expect(hint).toMatch(/^e\.g\. /)
+        expect(defense.has(hint)).toBe(false)
+      }
+    }
+    expect(ruleHint('assignment', 'offense', 'WR')).not.toContain('Deep half')
+    expect(ruleHint('notes', 'offense', 'WR')).toBe('Optional')
+  })
+})
+
 describe('play sheet (no backend)', () => {
   it('gives coaches the board, a completion meter and a gated publish button', () => {
     const html = sheet('/plays/flood')
@@ -168,6 +248,30 @@ describe('play sheet (no backend)', () => {
     const html = sheet('/plays/flood?pos=fs')
     expect(html).toContain('FS #')
     expect(html).toContain('scout look')
+  })
+
+  it('says why Publish is greyed out', () => {
+    const html = sheet('/plays/flood')
+    expect(html).toMatch(
+      /<button[^>]*aria-describedby="sheet-publish-gate"[^>]*data-testid="sheet-publish"/,
+    )
+    expect(html).toContain('id="sheet-publish-gate"')
+  })
+
+  it('shows no red borders before the coach has typed anything', () => {
+    const html = sheet('/plays/flood')
+    expect(html).toContain('<textarea')
+    expect(html).not.toContain('aria-invalid="true"')
+    expect(html).not.toMatch(/class="rule-field"[^>]*data-missing="true"/)
+  })
+
+  it('gives a receiver receiver examples and a safety safety examples', () => {
+    const receiver = sheet('/plays/flood?pos=x')
+    expect(receiver).toContain('placeholder="e.g. Top of the numbers, on the ball"')
+    expect(receiver).not.toContain('Deep half, nothing gets behind you')
+    expect(receiver).not.toContain('vs Trips, rotate to the middle of the field')
+    const safety = sheet('/plays/flood?pos=fs')
+    expect(safety).toContain('placeholder="e.g. Deep half, nothing gets behind you"')
   })
 })
 

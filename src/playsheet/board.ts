@@ -137,6 +137,32 @@ export function boardLayout(
   }
 }
 
+/** Radius of a chip's drawn token, in board units (yards). */
+export const TOKEN_RADIUS = 0.8
+/** Largest tap area around a chip, in board units. */
+export const HIT_RADIUS = 1.6
+
+/**
+ * Tap radius for each player: as roomy as `HIT_RADIUS`, but never reaching past halfway
+ * to the nearest teammate or opponent, so a tap between two linemen lands on the one it
+ * is closer to. Never smaller than the token itself.
+ */
+export function hitRadii(players: readonly BoardPlayer[]): Map<string, number> {
+  const out = new Map<string, number>()
+  for (const player of players) {
+    let nearest = Infinity
+    for (const other of players) {
+      if (other === player) continue
+      nearest = Math.min(
+        nearest,
+        Math.hypot(other.align.x - player.align.x, other.align.y - player.align.y),
+      )
+    }
+    out.set(player.id, round(Math.max(TOKEN_RADIUS, Math.min(HIT_RADIUS, nearest / 2))))
+  }
+  return out
+}
+
 /** Players left to right as the board shows them, ours first. */
 export function boardOrder(players: readonly BoardPlayer[]): BoardPlayer[] {
   return [...players].sort((a, b) => {

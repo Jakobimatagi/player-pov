@@ -1,5 +1,5 @@
-import type { KeyboardEvent } from 'react'
-import type { BoardLayout, BoardPlayer } from './board'
+import { useEffect, useMemo, useRef, type KeyboardEvent } from 'react'
+import { HIT_RADIUS, hitRadii, type BoardLayout, type BoardPlayer } from './board'
 
 export type SlotStatus = 'complete' | 'incomplete' | 'optional'
 
@@ -29,9 +29,20 @@ export function PlayBoard({
   const [left, right] = layout.sidelines
   const focus = selected != null
   const ordered = [...layout.players].sort((a, b) => rank(a, selected) - rank(b, selected))
+  const hits = useMemo(() => hitRadii(layout.players), [layout])
+  const board = useRef<SVGSVGElement>(null)
+
+  // On a phone the board is drawn wider than the screen so chips stay big enough to tap,
+  // and its frame scrolls sideways. Start it on the ball, where the line and the QB are.
+  useEffect(() => {
+    const frame = board.current?.parentElement
+    if (frame == null || frame.scrollWidth <= frame.clientWidth) return
+    frame.scrollLeft = (layout.ball.x / layout.width) * frame.scrollWidth - frame.clientWidth / 2
+  }, [layout])
 
   return (
     <svg
+      ref={board}
       className="play-board"
       viewBox={`0 0 ${layout.width} ${layout.height}`}
       role="group"
@@ -111,6 +122,7 @@ export function PlayBoard({
           mine={player.id === mine}
           status={status(player.id)}
           showStatus={showStatus}
+          hit={hits.get(player.id) ?? HIT_RADIUS}
           onSelect={onSelect}
         />
       ))}
@@ -136,6 +148,7 @@ function Chip({
   mine,
   status,
   showStatus,
+  hit,
   onSelect,
 }: {
   player: BoardPlayer
@@ -143,6 +156,8 @@ function Chip({
   mine: boolean
   status: SlotStatus
   showStatus: boolean
+  /** Tap radius, in board units. */
+  hit: number
   onSelect: (slot: string) => void
 }) {
   const { x, y } = player.align
@@ -168,8 +183,8 @@ function Chip({
       onClick={() => onSelect(player.id)}
       onKeyDown={onKey}
     >
-      {/* Generous invisible hit area for fingers. */}
-      <circle className="board-hit" cx={x} cy={y} r="1.6" />
+      {/* Generous invisible hit area for fingers, stopping short of the neighbours'. */}
+      <circle className="board-hit" cx={x} cy={y} r={hit} />
       {picked ? <circle className="board-ring" cx={x} cy={y} r="1.15" /> : null}
       {player.ours ? (
         <circle className="board-token" cx={x} cy={y} r="0.8" />

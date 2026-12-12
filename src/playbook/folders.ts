@@ -180,3 +180,17 @@ export function folderNameError(name: string): string | null {
   if (trimmed.length > 80) return 'Keep folder names under 80 characters'
   return null
 }
+
+/** What a blank play name says, on create and on rename alike. */
+export function playNameError(name: string): string | null {
+  return name.trim().length === 0 ? 'Enter a play name' : null
+}
+
+/** Placeholder for a new folder's name: an opponent's name only for an opponent folder. */
+export function folderNameExample(kind: FolderKind, side: StaffSide | null): string {
+  if (kind === 'opponent') return 'e.g. Lincoln High'
+  if (side === 'offense') return 'e.g. Base Offense'
+  if (side === 'defense') return 'e.g. Base Defense'
+  if (side === 'special') return 'e.g. Kickoff'
+  return 'e.g. Red Zone'
+}
