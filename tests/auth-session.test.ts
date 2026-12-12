@@ -9,6 +9,7 @@ import {
   LOGIN_ERROR,
   mapLoginError,
   passwordIssue,
+  recoveryToken,
   safeNext,
 } from '../src/auth/session'
 
@@ -49,6 +50,13 @@ describe('auth session', () => {
     expect(linkExpired('', '#error=access_denied&error_code=otp_expired')).toBe(true)
     expect(linkExpired('?expired=1', '')).toBe(true)
     expect(linkExpired('', '')).toBe(false)
+  })
+
+  it('reads a reset link token only for recovery links', () => {
+    expect(recoveryToken('?token_hash=abc&type=recovery')).toBe('abc')
+    expect(recoveryToken('?token_hash=abc&type=signup')).toBeNull()
+    expect(recoveryToken('?token_hash=&type=recovery')).toBeNull()
+    expect(recoveryToken('?code=xyz')).toBeNull()
   })
 
   it('sends a signed-out app to login and a player home', () => {
