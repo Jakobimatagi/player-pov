@@ -7,9 +7,11 @@ import {
   childFolders,
   defaultKind,
   folderNameError,
+  folderNameExample,
   liveFolders,
   MAX_FOLDER_DEPTH,
   playIdsIn,
+  playNameError,
   subtreePlayCount,
   type Folder,
   type FolderLink,
@@ -110,6 +112,22 @@ describe('folder tree', () => {
     expect(folderNameError('  ')).toBe('Enter a folder name')
     expect(folderNameError('x'.repeat(81))).toMatch(/under 80/)
     expect(folderNameError('Lincoln High')).toBeNull()
+  })
+
+  it('checks play names the same way on create and rename', () => {
+    expect(playNameError('')).toBe('Enter a play name')
+    expect(playNameError('   ')).toBe('Enter a play name')
+    expect(playNameError('Trips Right Mesh')).toBeNull()
+  })
+
+  it('suggests an opponent’s name only for an opponent folder', () => {
+    expect(folderNameExample('opponent', null)).toBe('e.g. Lincoln High')
+    expect(folderNameExample('opponent', 'defense')).toBe('e.g. Lincoln High')
+    for (const side of ['offense', 'defense', 'special', null] as const) {
+      expect(folderNameExample('playbook', side)).not.toContain('High')
+    }
+    expect(folderNameExample('playbook', 'offense')).toBe('e.g. Base Offense')
+    expect(folderNameExample('playbook', 'defense')).toBe('e.g. Base Defense')
   })
 })
 

@@ -9,6 +9,7 @@ import {
   type RuleFields,
   type RulePhase,
 } from '../data/rules'
+import { ruleHint } from './hints'
 
 const PHASES: readonly RulePhase[] = ['pre', 'post', 'extra']
 
@@ -73,14 +74,17 @@ export function RuleView({
 }
 
 /**
- * The six answers as a form. Required answers that are still blank are flagged so the
- * coach sees what blocks publishing. Read-only when the viewer can't edit this side.
+ * The six answers as a form. A required answer left blank is flagged once the coach has
+ * been in it or tried to save, so a fresh card isn't a wall of red; the line under the
+ * form always says what still blocks publishing. Read-only when the viewer can't edit
+ * this side.
  */
 export function RuleEditor({
   initial,
   editable,
   required,
   side,
+  position,
   onSave,
 }: {
   initial: RuleFields | null | undefined
@@ -88,6 +92,8 @@ export function RuleEditor({
   /** Our side owes all six. The scout look is optional. */
   required: boolean
   side: Side
+  /** The player's position (`WR`, `CB`), so the example answers fit their job. */
+  position?: string
   onSave: (fields: RuleFields) => Promise<void>
 }) {
   const [fields, setFields] = useState<RuleFields>(() => pick(initial))
@@ -95,12 +101,14 @@ export function RuleEditor({
     kind: 'idle' | 'busy' | 'saved' | 'error'
     text?: string
   }>({ kind: 'idle' })
+  const [touched, setTouched] = useState<ReadonlySet<keyof RuleFields>>(() => new Set())
+  const [tried, setTried] = useState(false)
   const formId = useId()
   const missing = required ? missingFields(fields) : []
 
   useEffect(() => {
     if (status.kind !== 'saved') return
-    const id = window.setTimeout(() => setStatus({ kind: 'idle' }), 2000)
+    const id = window.setTimeout(() => setStatus({ kind: 'idle' }), 3000)
     return () => window.clearTimeout(id)
   }, [status.kind])
 
@@ -117,6 +125,7 @@ export function RuleEditor({
 
   async function submit(event: FormEvent) {
     event.preventDefault()
+    setTried(true)
     setStatus({ kind: 'busy' })
     try {
       await onSave(fields)
@@ -126,13 +135,21 @@ export function RuleEditor({
     }
   }
 
+  function touch(key: keyof RuleFields) {
+    setTouched((current) => (current.has(key) ? current : new Set(current).add(key)))
+  }
+
   return (
     <form className="rule-form" onSubmit={(event) => void submit(event)}>
       {PHASES.map((phase) => (
         <fieldset key={phase} className="rule-phase" data-phase={phase}>
           <legend>{PHASE_LABEL[phase]}</legend>
           {RULE_FIELDS.filter((field) => field.phase === phase).map((field) => {
-            const blank = required && field.required && fields[field.key].trim() === ''
+            const blank =
+              required &&
+              field.required &&
+              fields[field.key].trim() === '' &&
+              (tried || touched.has(field.key))
             const id = `${formId}-${field.key}`
             return (
               <label
@@ -155,10 +172,11 @@ export function RuleEditor({
                   id={id}
                   rows={field.key === 'notes' ? 3 : 2}
                   maxLength={field.max}
-                  placeholder={field.hint}
+                  placeholder={ruleHint(field.key, side, position)}
                   aria-required={required && field.required}
                   aria-invalid={blank}
                   value={fields[field.key]}
+                  onBlur={() => touch(field.key)}
                   onChange={(event) => {
                     const value = event.currentTarget.value
                     setFields((current) => ({ ...current, [field.key]: value }))
@@ -173,7 +191,7 @@ export function RuleEditor({
         <button type="submit" className="btn primary" disabled={status.kind === 'busy'}>
           Save
         </button>
-        {status.kind === 'saved' ? <span role="status">Saved</span> : null}
+        <SaveStatus kind={status.kind} />
         {status.kind === 'error' ? (
           <span className="assign-note" role="alert">
             {status.text}
@@ -221,7 +239,7 @@ export function VariantEditor({
 
   useEffect(() => {
     if (status.kind !== 'saved') return
-    const id = window.setTimeout(() => setStatus({ kind: 'idle' }), 2000)
+    const id = window.setTimeout(() => setStatus({ kind: 'idle' }), 3000)
     return () => window.clearTimeout(id)
   }, [status.kind])
 
@@ -284,7 +302,7 @@ export function VariantEditor({
           <button type="submit" className="btn primary" disabled={status.kind === 'busy'}>
             Save exception
           </button>
-          {status.kind === 'saved' ? <span role="status">Saved</span> : null}
+          <SaveStatus kind={status.kind} />
           {status.kind === 'error' ? (
             <span className="assign-note" role="alert">
               {status.text}
@@ -303,5 +321,17 @@ export function VariantEditor({
         </p>
       )}
     </form>
+  )
+}
+
+/**
+ * "Saving…" while a save runs, then "Saved" for a few seconds. The live region stays in
+ * the page so screen readers hear each change.
+ */
+function SaveStatus({ kind }: { kind: 'idle' | 'busy' | 'saved' | 'error' }) {
+  return (
+    <span className="rule-saved" role="status" data-state={kind}>
+      {kind === 'busy' ? 'Saving…' : kind === 'saved' ? '✓ Saved' : ''}
+    </span>
   )
 }
