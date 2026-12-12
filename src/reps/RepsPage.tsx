@@ -26,6 +26,7 @@ import { AssignPanel } from '../playbook/AssignPanel'
 import type { LookSource, PlaySource } from '../play/sourceTypes'
 import type { PlayFile } from '../play/types'
 import { boardLayout, boardOrder } from '../playsheet/board'
+import { accountLabel } from '@/lib/account'
 import '../playsheet/playsheet.css'
 import {
   DEMO_REP_ASSIGNMENTS,
@@ -379,7 +380,7 @@ export function RepsPage() {
       title={data == null ? 'Scout reps' : `Scout reps · ${data.play.name}`}
       eyebrow="Homework"
       back={{ to: `/plays/${playId}`, label: 'Play sheet' }}
-      account={snap.session?.user.email ?? (fixture ? 'Coach Diaz' : 'Account')}
+      account={accountLabel(snap.session?.user.email, fixture ? 'Coach Diaz' : null)}
       wide
       className="play-sheet"
     >

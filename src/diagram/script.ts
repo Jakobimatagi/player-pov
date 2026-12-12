@@ -98,6 +98,19 @@ export function addPlay(script: DiagramScript, base?: Diagram): DiagramScript {
   return { plays: [...script.plays.slice(0, at), play, ...script.plays.slice(at)], index: at }
 }
 
+/**
+ * `drawn` added after the plays already in `script`, names and diagrams kept, ids renumbered
+ * so none clash. The first added play is the open one. With no `script`, `drawn` as it is.
+ */
+export function appendScript(script: DiagramScript | null, drawn: DiagramScript): DiagramScript {
+  if (script == null) return drawn
+  const plays = script.plays.slice()
+  for (const play of drawn.plays) {
+    plays.push({ ...play, id: freshId({ plays, index: 0 }) })
+  }
+  return { plays, index: script.plays.length }
+}
+
 /** A script keeps at least one play. */
 export function removeAt(script: DiagramScript, index: number): DiagramScript {
   if (script.plays.length <= 1 || index < 0 || index >= script.plays.length) return script
@@ -112,6 +125,15 @@ export function positionLabel(script: DiagramScript): string {
 
 export function storageKey(playbookId: string | null): string {
   return `pov:diagram-script:${playbookId ?? 'sandbox'}`
+}
+
+/** Drop what this device holds under `key`, once it lives in a playbook instead. */
+export function forgetScript(key: string, store: Pick<Storage, 'removeItem'> | null): void {
+  try {
+    store?.removeItem(key)
+  } catch {
+    // Blocked storage: nothing was kept there anyway.
+  }
 }
 
 /** A script read from storage or the database, or null when it is not a valid one. */
@@ -158,7 +180,7 @@ export function savedScript(key: string, store: Store | null): DiagramScript | n
   return loadScript(key, store)
 }
 
-export function browserStore(): Store | null {
+export function browserStore(): (Store & Pick<Storage, 'removeItem'>) | null {
   try {
     return typeof localStorage === 'undefined' ? null : localStorage
   } catch {

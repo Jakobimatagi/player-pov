@@ -119,6 +119,11 @@ export function App() {
     if (target === -1) void navigate(-1)
     else void navigate(target)
   }
+  const backToEditor = () => {
+    // TODO(C7): navigate to /plays/<id>/edit
+    if (draftBackTarget(location.key) === -1) void navigate(-1)
+    else void navigate('/')
+  }
   const [webglOk] = useState(detectWebGL)
   const forceFlat = new URLSearchParams(window.location.search).get('webgl') === '0'
   const [loss, setLoss] = useState<ContextLossState>(createContextLossState)
@@ -283,7 +288,17 @@ export function App() {
   if (!webglOk || loss.failed || forceFlat) {
     return (
       <div data-gfx={gfx}>
-        <NoWebGL showReload={loss.failed || !webglOk || forceFlat} />
+        <NoWebGL
+          showReload={loss.failed || !webglOk || forceFlat}
+          play={loaded.play}
+          back={
+            input.kind === 'id'
+              ? { label: 'Back to plays', onClick: backToPlays }
+              : input.kind === 'draft'
+                ? { label: 'Back to editor', onClick: backToEditor }
+                : undefined
+          }
+        />
       </div>
     )
   }
@@ -343,15 +358,7 @@ export function App() {
         </div>
       </div>
       {input.kind === 'draft' && (
-        <button
-          type="button"
-          className="btn back-to-editor"
-          onClick={() => {
-            // TODO(C7): navigate to /plays/<id>/edit
-            if (draftBackTarget(location.key) === -1) navigate(-1)
-            else navigate('/')
-          }}
-        >
+        <button type="button" className="btn back-to-editor" onClick={backToEditor}>
           Back to editor
         </button>
       )}

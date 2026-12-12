@@ -24,6 +24,7 @@ import { cn } from '@/lib/utils'
 import { CoachLayout } from '../app/CoachLayout'
 import { inviteNeedsConsent, inviteProblem, removeBlocked } from './members'
 import { TeamTabs } from './TeamShell'
+import { accountLabel } from '@/lib/account'
 import './team.css'
 
 type Row = {
@@ -486,7 +487,9 @@ export function TeamPage() {
       title="Team"
       eyebrow={playerView ? undefined : 'Team'}
       nav={!playerView}
-      account={playerView ? 'Player' : (snap.session?.user.email ?? 'Coach Kim')}
+      account={
+        playerView ? 'Player' : accountLabel(snap.session?.user.email, fixture ? 'Coach Kim' : null)
+      }
       subnav={playerView ? undefined : <TeamTabs />}
       actions={
         headCoach ? (

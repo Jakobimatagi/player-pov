@@ -37,6 +37,7 @@ import type { TrackedPlay } from '../vision/toSource'
 import { useClipTracking } from './TrackPanel'
 import { readTapLog, recordTaps, tapStats, type TapStats } from './tapLog'
 import { EXAMPLE_GAME, openedExport, rememberExport } from './exportSession'
+import { accountLabel } from '@/lib/account'
 
 const SELECT =
   'h-8 w-full min-w-0 rounded-lg border border-input bg-transparent px-2 text-sm outline-none focus-visible:focus-ring dark:bg-control/30'
@@ -192,7 +193,7 @@ export function ChartPage() {
       title={title}
       back={{ to: '/chart', label: 'Chart from film' }}
       wide
-      account={snap.session?.user.email ?? 'Coach'}
+      account={accountLabel(snap.session?.user.email, demo ? 'Coach' : null)}
     >
       {loadError ? (
         <p role="alert" className="text-sm text-destructive">

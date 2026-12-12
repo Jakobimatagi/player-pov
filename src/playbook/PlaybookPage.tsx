@@ -107,6 +107,7 @@ import {
   type FolderLink,
 } from './folders'
 import { blankPlay, nameFromFile, parsePlayUpload, type NewPlay } from './newPlays'
+import { accountLabel } from '@/lib/account'
 
 type Panel =
   | { kind: 'folder' }
@@ -717,7 +718,9 @@ export function PlaybookPage() {
       title="Playbook"
       eyebrow={playerView ? undefined : 'Coach'}
       nav={!playerView}
-      account={playerView ? 'Player' : (snap.session?.user.email ?? 'Coach Kim')}
+      account={
+        playerView ? 'Player' : accountLabel(snap.session?.user.email, fixture ? 'Coach Kim' : null)
+      }
       className="playbook-page"
     >
       <div className="relative mb-4">

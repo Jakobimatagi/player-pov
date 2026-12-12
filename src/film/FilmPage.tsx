@@ -9,6 +9,7 @@ import { deleteFilm, listFilm, listPackWeeks, type Film, type PackWeek } from '.
 import { supabase } from '../data/supabase'
 import { formatDuration, formatGameDate, packWeekLabel, statusLabel } from './filmView'
 import { DEMO_FILMS } from './demoFilm'
+import { accountLabel } from '@/lib/account'
 
 type Load =
   | { status: 'loading' }
@@ -84,7 +85,11 @@ export function FilmPage() {
   }
 
   return (
-    <CoachLayout title="Game film" eyebrow="Coach" account={snap.session?.user.email ?? 'Coach'}>
+    <CoachLayout
+      title="Game film"
+      eyebrow="Coach"
+      account={accountLabel(snap.session?.user.email, demo ? 'Coach' : null)}
+    >
       <div className="grid gap-6">
         {demo ? (
           <p className="rounded-lg border border-dashed px-4 py-3 text-sm text-muted-foreground">

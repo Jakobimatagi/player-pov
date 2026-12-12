@@ -3,6 +3,7 @@ import { NavLink, Navigate } from 'react-router'
 import { CoachLayout } from '../app/CoachLayout'
 import type { AuthSnap } from '../auth/session'
 import { cn } from '@/lib/utils'
+import { accountLabel } from '@/lib/account'
 
 const TEAM_TABS = [
   { to: '/team', label: 'Members', end: true },
@@ -59,7 +60,7 @@ export function TeamShell({
     <CoachLayout
       title={title}
       eyebrow="Team"
-      account={snap.session?.user.email ?? 'Coach'}
+      account={accountLabel(snap.session?.user.email, demo ? 'Coach' : null)}
       wide={wide}
       subnav={<TeamTabs />}
     >

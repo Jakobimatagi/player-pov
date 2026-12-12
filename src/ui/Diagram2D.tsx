@@ -1,61 +1,22 @@
-import { useEffect, useState } from 'react'
+import type { CompiledPlay } from '../play/types'
 import { TEAM_COLOR } from '../theme/playerColors'
 import { useThemePalette } from '../theme/useScenePalette'
+import { flatPlay } from './flatPlay'
 
 const FIELD_LEN = 120
 const FIELD_WID = 53.333
 
-interface Waypoint {
-  x: number
-  y: number
-}
-
-interface DiagramPlayer {
-  id: string
-  team: 'offense' | 'defense'
-  waypoints: Waypoint[]
-}
-
-interface DiagramData {
-  name: string
-  players: DiagramPlayer[]
-}
-
-function isDiagram(value: unknown): value is DiagramData {
-  if (typeof value !== 'object' || value == null || !('players' in value)) return false
-  const players = (value as { players: unknown }).players
-  return Array.isArray(players)
-}
-
-/** Static top-down X's and O's with route polylines. Used when WebGL is unavailable. */
-export function Diagram2D() {
-  const [data, setData] = useState<DiagramData | null>(null)
-  const [error, setError] = useState<string | null>(null)
+/**
+ * Static top-down X's and O's with route polylines, of the play that is open. Used when
+ * WebGL is unavailable.
+ */
+export function Diagram2D({ play }: { play: CompiledPlay }) {
   const colors = useThemePalette().preview
-
-  useEffect(() => {
-    let cancelled = false
-    fetch('/plays/trips-right-vs-cover2.json')
-      .then(async (res) => {
-        if (!res.ok) throw new Error(`HTTP ${res.status}`)
-        const json: unknown = await res.json()
-        if (!isDiagram(json)) throw new Error('Play has no players')
-        const meta = (json as { meta?: { name?: unknown } }).meta
-        const name = meta != null && typeof meta.name === 'string' ? meta.name : 'Play'
-        if (!cancelled) setData({ name, players: json.players })
-      })
-      .catch((err: unknown) => {
-        if (!cancelled) setError(err instanceof Error ? err.message : 'Could not load play')
-      })
-    return () => {
-      cancelled = true
-    }
-  }, [])
+  const data = flatPlay(play)
 
   return (
     <div className="diagram-card" data-testid="diagram-2d">
       <h2>2D fallback preview</h2>
-      {error != null && <p>{error}</p>}
       <svg
         viewBox={`-4 -4 ${FIELD_LEN + 8} ${FIELD_WID + 8}`}
         width="100%"
@@ -79,10 +40,10 @@ export function Diagram2D() {
             />
           )
         })}
-        {data?.players.map((player) => {
-          const first = player.waypoints[0]
+        {data.players.map((player) => {
+          const first = player.points[0]
           if (first == null) return null
-          const points = player.waypoints.map((wp) => `${wp.x},${FIELD_WID - wp.y}`).join(' ')
+          const points = player.points.map((wp) => `${wp.x},${FIELD_WID - wp.y}`).join(' ')
           const cx = first.x
           const cy = FIELD_WID - first.y
           const offense = player.team === 'offense'
@@ -113,7 +74,12 @@ export function Diagram2D() {
           )
         })}
       </svg>
-      {data != null && <p>{data.name}</p>}
+      <p>{data.name}</p>
+      {data.players.length === 0 ? (
+        <p data-testid="diagram-2d-empty">This play has no players yet.</p>
+      ) : !data.hasRoutes ? (
+        <p data-testid="diagram-2d-empty">This play has no routes yet.</p>
+      ) : null}
     </div>
   )
 }

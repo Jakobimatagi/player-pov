@@ -110,15 +110,16 @@ export const TrashIcon = () => (
     <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" />
   </Svg>
 )
+// Undo turns back to the left (anticlockwise); redo turns on to the right (clockwise).
 export const UndoIcon = () => (
   <Svg size={14}>
-    <path d="M3 10a7 7 0 0 1 12-5l3 3" />
-    <polyline points="18,2 18,8 12,8" />
+    <path d="M21 10a7 7 0 0 0-12-5L6 8" />
+    <polyline points="6,2 6,8 12,8" />
   </Svg>
 )
 export const RedoIcon = () => (
   <Svg size={14}>
-    <path d="M21 10a7 7 0 0 0-12-5L6 8" />
-    <polyline points="6,2 6,8 12,8" />
+    <path d="M3 10a7 7 0 0 1 12-5l3 3" />
+    <polyline points="18,2 18,8 12,8" />
   </Svg>
 )

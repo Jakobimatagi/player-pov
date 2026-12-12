@@ -18,11 +18,13 @@ export function AccountMenu({
   name: given,
   variant = 'avatar',
 }: {
+  /** The signed-in email. Empty while the session loads: the menu shows a placeholder. */
   name: string
   /** `sidebar` is the full-width row at the bottom of the side nav. */
   variant?: 'avatar' | 'sidebar'
 }) {
   const navigate = useNavigate()
+  const loading = given === ''
   const user = useSyncExternalStore(subscribeAuth, getAuthSnap, getAuthSnap).session?.user
   // The display name when there is one, so the initials match the Members list.
   const name = accountName(given, user)
@@ -37,9 +39,17 @@ export function AccountMenu({
 
   const avatar = (
     <Avatar className="size-8 rounded-lg">
-      <AvatarFallback className="rounded-lg bg-primary/15 text-xs font-semibold text-primary">
-        {initials}
-      </AvatarFallback>
+      {loading ? (
+        // Spans, not the Skeleton div: this sits inside the trigger button.
+        <span
+          className="block size-8 animate-pulse rounded-lg bg-muted"
+          data-testid="account-loading"
+        />
+      ) : (
+        <AvatarFallback className="rounded-lg bg-primary/15 text-xs font-semibold text-primary">
+          {initials}
+        </AvatarFallback>
+      )}
     </Avatar>
   )
 
@@ -52,8 +62,14 @@ export function AccountMenu({
         >
           {avatar}
           <span className="grid min-w-0 flex-1 leading-tight group-data-[collapsible=icon]:hidden">
-            <span className="truncate font-medium">{name}</span>
-            <span className="truncate text-xs text-muted-foreground">Signed in</span>
+            {loading ? (
+              <span className="block h-4 w-32 animate-pulse rounded-md bg-muted" />
+            ) : (
+              <>
+                <span className="truncate font-medium">{name}</span>
+                <span className="truncate text-xs text-muted-foreground">Signed in</span>
+              </>
+            )}
           </span>
           <ChevronsUpDown className="size-4 text-muted-foreground group-data-[collapsible=icon]:hidden" />
         </DropdownMenuTrigger>
@@ -70,13 +86,17 @@ export function AccountMenu({
         side={variant === 'sidebar' ? 'top' : 'bottom'}
         className="w-60"
       >
-        <DropdownMenuLabel className="grid font-normal">
-          <span className="truncate text-foreground">{name}</span>
-          {email != null ? (
-            <span className="truncate text-xs text-muted-foreground">{email}</span>
-          ) : null}
-        </DropdownMenuLabel>
-        <DropdownMenuSeparator />
+        {loading ? null : (
+          <>
+            <DropdownMenuLabel className="grid font-normal">
+              <span className="truncate text-foreground">{name}</span>
+              {email != null ? (
+                <span className="truncate text-xs text-muted-foreground">{email}</span>
+              ) : null}
+            </DropdownMenuLabel>
+            <DropdownMenuSeparator />
+          </>
+        )}
         <DropdownMenuItem onSelect={() => void out('local')}>
           <LogOut />
           Sign out

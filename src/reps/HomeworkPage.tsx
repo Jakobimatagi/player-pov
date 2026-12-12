@@ -10,6 +10,7 @@ import { compileChart } from '../editor/compileAdapter'
 import type { LookSource, PlaySource } from '../play/sourceTypes'
 import type { PlayFile } from '../play/types'
 import { boardLayout } from '../playsheet/board'
+import { accountLabel } from '@/lib/account'
 import '../playsheet/playsheet.css'
 import { demoAnswer, demoHomework, demoRepPlay, DEMO_REP_LOOKS } from './demo'
 import { RepBoard } from './RepBoard'
@@ -214,7 +215,7 @@ export function HomeworkPage() {
       title={item == null ? 'Homework' : `${item.playName} vs ${item.lookName}`}
       eyebrow="Scout rep"
       back={{ to: '/', label: 'Home' }}
-      account={snap.session?.user.email ?? (fixture ? 'Jalen Ortiz' : 'Account')}
+      account={accountLabel(snap.session?.user.email, fixture ? 'Jalen Ortiz' : null)}
       nav={false}
       wide
       className="play-sheet"
