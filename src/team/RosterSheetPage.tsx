@@ -1,16 +1,23 @@
-import { useState, type KeyboardEvent } from 'react'
+import { useId, useState, type KeyboardEvent } from 'react'
 import type { PositionCode } from '../data/database.types'
 import type { RosterPatch } from '../data/roster'
 import {
+  checkGradYear,
+  checkHeight,
+  checkJersey,
+  checkName,
+  checkWeight,
+  duplicateJerseys,
   formatHeight,
+  jerseyTakenBy,
   matchesFilter,
-  parseHeight,
   parsePositions,
   parseRosterTable,
+  plural,
   splitNewPlayers,
-  parseWhole,
   POSITION_CODES,
   sortRoster,
+  type CellCheck,
   type RosterFilter,
   type RosterPlayer,
   type RosterSort,
@@ -65,6 +72,7 @@ export function RosterSheetPage() {
     players.filter((player) => player.userId == null),
     'name',
   )
+  const shared = duplicateJerseys(players)
 
   /** Runs a save and reports it. Resolves true on success, false after showing the error. */
   async function run(action: () => Promise<unknown>, ok?: string): Promise<boolean> {
@@ -81,6 +89,17 @@ export function RosterSheetPage() {
 
   const patch = (player: RosterPlayer, change: RosterPatch) =>
     run(() => team.update(player.id, change))
+
+  // Nothing but the loading line until the roster arrives, so "0 players" never flashes.
+  if (team.loading) {
+    return (
+      <TeamShell title="Roster" snap={snap} demo={demo} wide>
+        <p className="loading-line" role="status">
+          Loading…
+        </p>
+      </TeamShell>
+    )
+  }
 
   return (
     <TeamShell title="Roster" snap={snap} demo={demo} wide>
@@ -122,7 +141,7 @@ export function RosterSheetPage() {
             setPasteOpen(false)
             setNotice({
               kind: 'ok',
-              text: `Added ${rows.length} ${rows.length === 1 ? 'player' : 'players'}`,
+              text: `Added ${plural(rows.length, 'player')}`,
             })
           }}
         />
@@ -135,7 +154,6 @@ export function RosterSheetPage() {
           {notice.text}
         </p>
       ) : null}
-      {team.loading ? <p className="loading-line">Loading…</p> : null}
       {team.error ? <p className="auth-error">{team.error}</p> : null}
       {notes.error ? <p className="auth-error">{notes.error}</p> : null}
       {threadPlayer != null ? (
@@ -152,9 +170,18 @@ export function RosterSheetPage() {
 
       <p className="sheet-count">
         {shown.length === players.length
-          ? `${players.length} players`
-          : `${shown.length} of ${players.length} players`}
+          ? plural(players.length, 'player')
+          : `${shown.length} of ${plural(players.length, 'player')}`}
       </p>
+      {shared.size > 0 ? (
+        <p className="sheet-warning" role="status">
+          Same number on more than one player:{' '}
+          {[...shared]
+            .map(([number, wearers]) => `#${number} (${wearers.map((p) => p.name).join(', ')})`)
+            .join('; ')}
+          . Saved as is; change one if that is a typo.
+        </p>
+      ) : null}
       <div className="sheet-scroll">
         <table className="sheet" aria-label="Roster">
           <colgroup>
@@ -202,8 +229,9 @@ export function RosterSheetPage() {
                   <Cell
                     label={`Number for ${player.name}`}
                     value={player.jersey == null ? '' : String(player.jersey)}
-                    parse={(raw) => parseWhole(raw, 0, 99)}
+                    check={checkJersey}
                     inputMode="numeric"
+                    warning={jerseyWarning(players, player)}
                     onCommit={(jersey) => patch(player, { jersey })}
                   />
                 </td>
@@ -211,10 +239,8 @@ export function RosterSheetPage() {
                   <Cell
                     label={`Name for ${player.name}`}
                     value={player.name}
-                    parse={(raw) => (raw.trim() === '' ? 'invalid' : raw.trim().slice(0, 80))}
-                    onCommit={(name) =>
-                      name == null ? Promise.resolve() : patch(player, { name })
-                    }
+                    check={checkName}
+                    onCommit={(name) => patch(player, { name })}
                   />
                 </td>
                 <td className="col-position">
@@ -245,7 +271,7 @@ export function RosterSheetPage() {
                   <Cell
                     label={`Grad year for ${player.name}`}
                     value={player.gradYear == null ? '' : String(player.gradYear)}
-                    parse={(raw) => parseWhole(raw, 2000, 2100)}
+                    check={checkGradYear}
                     inputMode="numeric"
                     onCommit={(gradYear) => patch(player, { gradYear })}
                   />
@@ -254,8 +280,11 @@ export function RosterSheetPage() {
                   <Cell
                     label={`Other positions for ${player.name}`}
                     value={player.altPositions.join(', ')}
-                    parse={(raw) => parsePositions(raw).filter((code) => code !== player.position)}
-                    onCommit={(altPositions) => patch(player, { altPositions: altPositions ?? [] })}
+                    check={(raw) => ({
+                      ok: true,
+                      value: parsePositions(raw).filter((code) => code !== player.position),
+                    })}
+                    onCommit={(altPositions) => patch(player, { altPositions })}
                   />
                 </td>
                 <td className="col-num">
@@ -263,7 +292,7 @@ export function RosterSheetPage() {
                     label={`Height for ${player.name}`}
                     value={formatHeight(player.heightIn)}
                     placeholder={`5'10"`}
-                    parse={parseHeight}
+                    check={checkHeight}
                     onCommit={(heightIn) => patch(player, { heightIn })}
                   />
                 </td>
@@ -271,7 +300,7 @@ export function RosterSheetPage() {
                   <Cell
                     label={`Weight for ${player.name}`}
                     value={player.weightLb == null ? '' : String(player.weightLb)}
-                    parse={(raw) => parseWhole(raw.replace(/\s*lbs?$/i, ''), 60, 450)}
+                    check={checkWeight}
                     inputMode="numeric"
                     onCommit={(weightLb) => patch(player, { weightLb })}
                   />
@@ -318,8 +347,8 @@ export function RosterSheetPage() {
                   <Cell
                     label={`Private staff notes for ${player.name}`}
                     value={player.notes}
-                    parse={(raw) => raw.slice(0, 1000)}
-                    onCommit={(text) => patch(player, { notes: text ?? '' })}
+                    check={(raw) => ({ ok: true, value: raw.slice(0, 1000) })}
+                    onCommit={(text) => patch(player, { notes: text })}
                   />
                 </td>
                 <td className="col-depthnotes">
@@ -368,7 +397,7 @@ export function RosterSheetPage() {
           </tbody>
         </table>
       </div>
-      <AddRow onAdd={(row) => run(() => team.add([row]), `${row.name} added`)} />
+      <AddRow roster={players} onAdd={(row) => run(() => team.add([row]), `${row.name} added`)} />
       <p className="sheet-hint">
         Changes save when you leave a cell or press Enter. Players with an app account come from
         invites; remove them on the Members tab. Staff notes are never shown to players. Depth notes
@@ -378,40 +407,61 @@ export function RosterSheetPage() {
   )
 }
 
-/** A text cell that commits a parsed value on blur or Enter, and reverts on Escape. */
+/** "Also #12: Marcus Hill" when another player wears this number. */
+function jerseyWarning(roster: readonly RosterPlayer[], player: RosterPlayer): string | undefined {
+  const others = jerseyTakenBy(roster, player.jersey, player.id)
+  if (others.length === 0) return undefined
+  return `Also #${player.jersey}: ${others.map((other) => other.name).join(', ')}`
+}
+
+/**
+ * A text cell that commits a checked value on blur or Enter, and reverts on Escape. A value
+ * that fails the check (or fails to save) stays in the cell with its message, so an edit is
+ * never dropped without saying so.
+ */
 function Cell<T>({
   label,
   value,
-  parse,
+  check,
   onCommit,
   placeholder,
   inputMode,
+  warning,
 }: {
   label: string
   value: string
-  parse: (raw: string) => T | 'invalid'
-  onCommit: (value: T) => Promise<unknown> | void
+  check: (raw: string) => CellCheck<T>
+  /** Resolves false when the save failed. */
+  onCommit: (value: T) => Promise<boolean>
   placeholder?: string
   inputMode?: 'numeric' | 'text'
+  /** A note that doesn't block the save, like a number another player wears. */
+  warning?: string
 }) {
   const [draft, setDraft] = useState<string | null>(null)
-  const [invalid, setInvalid] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const messageId = useId()
   const shown = draft ?? value
 
   function commit() {
     if (draft == null || draft === value) {
       setDraft(null)
-      setInvalid(false)
+      setError(null)
       return
     }
-    const parsed = parse(draft)
-    if (parsed === 'invalid') {
-      setInvalid(true)
+    const result = check(draft)
+    if (!result.ok) {
+      setError(result.error)
       return
     }
+    const typed = draft
     setDraft(null)
-    setInvalid(false)
-    void onCommit(parsed)
+    setError(null)
+    void onCommit(result.value).then((saved) => {
+      if (saved) return
+      setDraft(typed)
+      setError('Not saved. Press Enter to try again or Esc to undo.')
+    })
   }
 
   function onKey(event: KeyboardEvent<HTMLInputElement>) {
@@ -420,26 +470,39 @@ function Cell<T>({
       commit()
     } else if (event.key === 'Escape') {
       setDraft(null)
-      setInvalid(false)
+      setError(null)
     }
   }
 
   return (
-    <input
-      className="sheet-cell"
-      aria-label={label}
-      aria-invalid={invalid}
-      title={invalid ? 'Check this value' : undefined}
-      value={shown}
-      placeholder={placeholder}
-      inputMode={inputMode}
-      onChange={(event) => {
-        setDraft(event.currentTarget.value)
-        setInvalid(false)
-      }}
-      onBlur={commit}
-      onKeyDown={onKey}
-    />
+    <span className="sheet-cell-wrap">
+      <input
+        className="sheet-cell"
+        aria-label={label}
+        aria-invalid={error != null}
+        aria-describedby={error != null || warning != null ? messageId : undefined}
+        data-warning={error == null && warning != null ? 'true' : undefined}
+        title={error ?? warning}
+        value={shown}
+        placeholder={placeholder}
+        inputMode={inputMode}
+        onChange={(event) => {
+          setDraft(event.currentTarget.value)
+          setError(null)
+        }}
+        onBlur={commit}
+        onKeyDown={onKey}
+      />
+      {error != null ? (
+        <span id={messageId} className="sheet-cell-error" role="alert">
+          {error}
+        </span>
+      ) : warning != null ? (
+        <span id={messageId} className="visually-hidden">
+          {warning}
+        </span>
+      ) : null}
+    </span>
   )
 }
 
@@ -459,26 +522,35 @@ function DepthNotesCell({ notes }: { notes: readonly DepthNote[] | undefined }) 
   )
 }
 
-function AddRow({ onAdd }: { onAdd: (row: RosterPatch & { name: string }) => Promise<boolean> }) {
+function AddRow({
+  roster,
+  onAdd,
+}: {
+  roster: readonly RosterPlayer[]
+  onAdd: (row: RosterPatch & { name: string }) => Promise<boolean>
+}) {
   const [name, setName] = useState('')
   const [jersey, setJersey] = useState('')
   const [position, setPosition] = useState<PositionCode | ''>('')
   const [error, setError] = useState<string | null>(null)
+  const typedNumber = checkJersey(jersey)
+  const taken = typedNumber.ok ? jerseyTakenBy(roster, typedNumber.value) : []
 
   async function submit() {
-    const number = parseWhole(jersey, 0, 99)
-    if (name.trim() === '') {
-      setError('Enter a name')
+    const checkedName = checkName(name)
+    const number = checkJersey(jersey)
+    if (!checkedName.ok) {
+      setError(checkedName.error)
       return
     }
-    if (number === 'invalid') {
-      setError('Numbers are 0–99')
+    if (!number.ok) {
+      setError(number.error)
       return
     }
     setError(null)
     const added = await onAdd({
-      name: name.trim(),
-      jersey: number,
+      name: checkedName.value,
+      jersey: number.value,
       position: position === '' ? null : position,
     })
     if (!added) return
@@ -527,6 +599,11 @@ function AddRow({ onAdd }: { onAdd: (row: RosterPatch & { name: string }) => Pro
       {error ? (
         <span className="auth-error" role="alert">
           {error}
+        </span>
+      ) : taken.length > 0 ? (
+        <span className="sheet-warning" role="status">
+          #{jersey.trim().replace(/^#/, '')} is also {taken.map((other) => other.name).join(', ')}.
+          You can still add this player.
         </span>
       ) : null}
     </form>

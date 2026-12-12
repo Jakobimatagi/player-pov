@@ -411,3 +411,69 @@ export function splitNewPlayers<T extends { name: string }>(
   }
   return { fresh, existing }
 }
+
+/** "1 player", "3 players". */
+export function plural(count: number, one: string, many = `${one}s`): string {
+  return `${count} ${count === 1 ? one : many}`
+}
+
+/** A roster cell's typed value: the value to save, or the message to show beside the cell. */
+export type CellCheck<T> = { ok: true; value: T } | { ok: false; error: string }
+
+/** Messages shared by the inline cells and the add-player row. */
+export const ROSTER_ERRORS = {
+  name: 'Enter a name',
+  jersey: 'Numbers are 0–99',
+  gradYear: 'Grad year is 2000–2100',
+  height: `Height is 4'0" to 8'0", like 5'10"`,
+  weight: 'Weight is 60–450 lb',
+} as const
+
+function checked<T>(value: T | 'invalid', error: string): CellCheck<T> {
+  return value === 'invalid' ? { ok: false, error } : { ok: true, value: value as T }
+}
+
+export function checkName(raw: string): CellCheck<string> {
+  const name = raw.replace(/\s+/g, ' ').trim()
+  return name === ''
+    ? { ok: false, error: ROSTER_ERRORS.name }
+    : { ok: true, value: name.slice(0, 80) }
+}
+
+export function checkJersey(raw: string): CellCheck<number | null> {
+  return checked(parseWhole(raw, 0, 99), ROSTER_ERRORS.jersey)
+}
+
+export function checkGradYear(raw: string): CellCheck<number | null> {
+  return checked(parseWhole(raw, 2000, 2100), ROSTER_ERRORS.gradYear)
+}
+
+export function checkHeight(raw: string): CellCheck<number | null> {
+  return checked(parseHeight(raw), ROSTER_ERRORS.height)
+}
+
+export function checkWeight(raw: string): CellCheck<number | null> {
+  return checked(parseWhole(raw.replace(/\s*lbs?$/i, ''), 60, 450), ROSTER_ERRORS.weight)
+}
+
+/** Numbers worn by two or more players, with who wears each. A warning, never a block. */
+export function duplicateJerseys<T extends Pick<RosterPlayer, 'id' | 'jersey'>>(
+  players: readonly T[],
+): Map<number, T[]> {
+  const byNumber = new Map<number, T[]>()
+  for (const player of players) {
+    if (player.jersey == null) continue
+    byNumber.set(player.jersey, [...(byNumber.get(player.jersey) ?? []), player])
+  }
+  return new Map([...byNumber].filter(([, wearers]) => wearers.length > 1))
+}
+
+/** Who else already wears `jersey` (the player being edited is left out). */
+export function jerseyTakenBy<T extends Pick<RosterPlayer, 'id' | 'jersey'>>(
+  players: readonly T[],
+  jersey: number | null,
+  exceptId?: string,
+): T[] {
+  if (jersey == null) return []
+  return players.filter((player) => player.jersey === jersey && player.id !== exceptId)
+}
