@@ -2,6 +2,7 @@ import { useState, type FormEvent } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router'
 import { supabase } from '../data/supabase'
 import { AuthField, AuthScreen } from './AuthScreen'
+import { useSignedInRedirect } from './useSignedInRedirect'
 import {
   CONFIRM_EMAIL,
   SIGNUP_SENT,
@@ -12,6 +13,8 @@ import {
   passwordIssue,
   reloadMembership,
   RESET_EXPIRED,
+  RESET_EXPIRED_HINT,
+  recoveryToken,
   safeNext,
   SESSION_EXPIRED,
   SIGNED_OUT,
@@ -32,6 +35,8 @@ export function LoginPage() {
   const next = safeNext(params.get('next'))
   const banner = params.get('expired') === '1' ? SESSION_EXPIRED : null
   const signedOut = params.get('signedout') === '1'
+  // Already signed in: go where they were headed instead of showing the form.
+  const hold = useSignedInRedirect(next)
 
   async function onSubmit(event: FormEvent) {
     event.preventDefault()
@@ -56,6 +61,8 @@ export function LoginPage() {
     if (supabase == null || email === '') return
     await supabase.auth.resend({ type: 'signup', email })
   }
+
+  if (hold) return <p className="loading-line">Loading…</p>
 
   return (
     <AuthScreen banner={banner ?? undefined} hint="Players need an invite from their coach.">
@@ -112,6 +119,7 @@ export function SignupPage() {
   const [error, setError] = useState<string | null>(null)
   const [sent, setSent] = useState(false)
   const [pending, setPending] = useState(false)
+  const hold = useSignedInRedirect('/')
 
   async function onSubmit(event: FormEvent) {
     event.preventDefault()
@@ -145,6 +153,8 @@ export function SignupPage() {
     if (supabase == null) return
     await supabase.auth.resend({ type: 'signup', email })
   }
+
+  if (hold) return <p className="loading-line">Loading…</p>
 
   return (
     <AuthScreen hint="Players need an invite from their coach.">
@@ -265,7 +275,26 @@ export function ResetPasswordPage() {
   const [confirm, setConfirm] = useState('')
   const [error, setError] = useState<string | null>(null)
   const [done, setDone] = useState(false)
-  const expired = linkExpired(window.location.search, window.location.hash)
+  const [token, setToken] = useState(() => recoveryToken(window.location.search))
+  const [tokenFailed, setTokenFailed] = useState(false)
+  const [verifying, setVerifying] = useState(false)
+  const expired = tokenFailed || linkExpired(window.location.search, window.location.hash)
+
+  async function continueReset() {
+    if (supabase == null || token == null) return
+    setVerifying(true)
+    const { error: verifyError } = await supabase.auth.verifyOtp({
+      token_hash: token,
+      type: 'recovery',
+    })
+    setVerifying(false)
+    window.history.replaceState(null, '', window.location.pathname)
+    if (verifyError) {
+      setTokenFailed(true)
+      return
+    }
+    setToken(null)
+  }
 
   async function onSubmit(event: FormEvent) {
     event.preventDefault()
@@ -293,9 +322,27 @@ export function ResetPasswordPage() {
         <p className="auth-error" role="alert">
           {RESET_EXPIRED}
         </p>
+        <p className="auth-note">{RESET_EXPIRED_HINT}</p>
         <Link className="auth-submit auth-submit-link" to="/forgot-password">
           Send a new one
         </Link>
+      </AuthScreen>
+    )
+  }
+
+  if (token != null) {
+    return (
+      <AuthScreen>
+        <h1>Reset password</h1>
+        <p className="auth-note">Continue to choose a new password.</p>
+        <button
+          type="button"
+          className="auth-submit"
+          disabled={verifying}
+          onClick={() => void continueReset()}
+        >
+          Continue
+        </button>
       </AuthScreen>
     )
   }

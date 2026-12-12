@@ -42,7 +42,7 @@
           </p>
           <p style="margin: 0 0 24px">
             <a
-              href="{{ .ConfirmationURL }}"
+              href="{{ .SiteURL }}/reset-password?token_hash={{ .TokenHash }}&amp;type=recovery"
               style="
                 display: inline-block;
                 padding: 12px 20px;
@@ -58,9 +58,9 @@
           </p>
           <p style="margin: 0 0 8px; font-size: 14px; line-height: 1.5; color: #4a5568">
             Button not working? Paste this link into your browser:<br /><a
-              href="{{ .ConfirmationURL }}"
+              href="{{ .SiteURL }}/reset-password?token_hash={{ .TokenHash }}&amp;type=recovery"
               style="color: #0f1b2d; word-break: break-all"
-              >{{ .ConfirmationURL }}</a
+              >{{ .SiteURL }}/reset-password?token_hash={{ .TokenHash }}&amp;type=recovery</a
             >
           </p>
         </td>

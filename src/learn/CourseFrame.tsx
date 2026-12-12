@@ -8,7 +8,11 @@ import { startCourseCheckout } from '../data/billing'
 import type { TeamRole } from '../data/database.types'
 import { unlockCall } from './courseView'
 
-/** Coaches get the coach nav; players and signed-out readers get the plain frame. */
+/**
+ * Coaches get the coach nav; players and signed-out readers get the plain frame. While the
+ * role is still loading (undefined) neither is drawn yet, so a coach's first paint is never
+ * the plain header swapping to the sidebar.
+ */
 export function CourseFrame({
   role,
   account,
@@ -17,13 +21,14 @@ export function CourseFrame({
   back,
   children,
 }: {
-  role: TeamRole | null
+  role: TeamRole | null | undefined
   account: string
   title: ReactNode
   eyebrow?: ReactNode
   back?: { to: string; label: string }
   children: ReactNode
 }) {
+  if (role === undefined) return <p className="loading-line">Loading…</p>
   const staff = role === 'head_coach' || role === 'coach'
   return (
     <CoachLayout title={title} eyebrow={eyebrow} back={back} account={account} nav={staff} narrow>

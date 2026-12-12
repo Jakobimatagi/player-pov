@@ -13,8 +13,10 @@ import {
   PenLine,
   Sheet as SheetIcon,
   Users,
+  XIcon,
   type LucideIcon,
 } from 'lucide-react'
+import { Button } from '@/components/ui/button'
 import { Separator } from '@/components/ui/separator'
 import {
   Sidebar,
@@ -126,8 +128,21 @@ function CoachSidebar({ account }: { account: string }) {
   }
   return (
     <Sidebar collapsible="icon" variant="inset">
-      <SidebarHeader>
-        <Brand />
+      <SidebarHeader className="flex-row items-center">
+        <div className="min-w-0 flex-1">
+          <Brand />
+        </div>
+        {isMobile ? (
+          <Button
+            variant="ghost"
+            size="icon-lg"
+            className="shrink-0 text-muted-foreground"
+            aria-label="Close menu"
+            onClick={() => setOpenMobile(false)}
+          >
+            <XIcon />
+          </Button>
+        ) : null}
       </SidebarHeader>
       <SidebarContent>
         <nav aria-label="Coach">

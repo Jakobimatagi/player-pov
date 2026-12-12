@@ -8,7 +8,7 @@ import type { TeamRole } from '../data/database.types'
 import { supabase } from '../data/supabase'
 import { CourseFrame, UnlockCard } from './CourseFrame'
 import { DEMO_BODIES } from './demoCourse'
-import { COURSE_TITLE, lessonState, neighbours } from './courseView'
+import { COURSE_TITLE, lessonState, neighbours, roleLoading } from './courseView'
 import { LessonBody } from './LessonBody'
 import { useCourse, type CourseData } from './useCourse'
 import { accountLabel } from '@/lib/account'
@@ -38,7 +38,8 @@ export function LessonPage({
   useEffect(() => {
     startAuth()
   }, [])
-  const role = roleProp !== undefined ? roleProp : snap.role
+  // undefined until the role is known, so the first paint doesn't use the wrong shell.
+  const role = roleProp !== undefined ? roleProp : roleLoading(snap) ? undefined : snap.role
   const signedIn = signedInProp ?? snap.session != null
   const account = accountLabel(snap.session?.user.email, supabase == null ? 'Account' : null)
   const userId = snap.session?.user.id ?? null

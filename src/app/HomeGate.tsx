@@ -16,6 +16,7 @@ import { supabase } from '../data/supabase'
 import { CoachLayout } from './CoachLayout'
 import { CoachHome } from './CoachHome'
 import { PlayerHome } from './PlayerHome'
+import { usePageTitle } from './pageTitle'
 
 function useAuth() {
   return useSyncExternalStore(subscribeAuth, getAuthSnap, getAuthSnap)
@@ -24,6 +25,7 @@ function useAuth() {
 export function SessionLayout() {
   const snap = useAuth()
   const location = useLocation()
+  usePageTitle()
   useEffect(() => {
     startAuth()
     const mark = () => noteActivity()

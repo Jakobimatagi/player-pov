@@ -17,6 +17,7 @@ import {
   nextLesson,
   progress,
   purchaseReturn,
+  roleLoading,
   type LessonState,
 } from './courseView'
 import { useCourse, type CourseData } from './useCourse'
@@ -55,7 +56,8 @@ export function CoursePage({
   useEffect(() => {
     startAuth()
   }, [])
-  const role = roleProp !== undefined ? roleProp : snap.role
+  // undefined until the role is known, so the first paint doesn't use the wrong shell.
+  const role = roleProp !== undefined ? roleProp : roleLoading(snap) ? undefined : snap.role
   const signedIn = signedInProp ?? snap.session != null
   const account = accountLabel(snap.session?.user.email, supabase == null ? 'Account' : null)
   const { load, reload } = useCourse(snap.session?.user.id ?? null, initial)
