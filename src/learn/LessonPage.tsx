@@ -11,6 +11,7 @@ import { DEMO_BODIES } from './demoCourse'
 import { COURSE_TITLE, lessonState, neighbours } from './courseView'
 import { LessonBody } from './LessonBody'
 import { useCourse, type CourseData } from './useCourse'
+import { accountLabel } from '@/lib/account'
 
 type Body = { status: 'loading' } | { status: 'error' } | { status: 'ready'; text: string | null }
 
@@ -39,7 +40,7 @@ export function LessonPage({
   }, [])
   const role = roleProp !== undefined ? roleProp : snap.role
   const signedIn = signedInProp ?? snap.session != null
-  const account = snap.session?.user.email ?? 'Account'
+  const account = accountLabel(snap.session?.user.email, supabase == null ? 'Account' : null)
   const userId = snap.session?.user.id ?? null
   const { load, toggleFinished } = useCourse(userId, initial)
 

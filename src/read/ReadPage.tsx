@@ -12,6 +12,7 @@ import { ReadGame, type Round, type RoundRecord } from './ReadGame'
 import { createRng, hashSeed, shuffle } from './rng'
 import { SNAP_MAX } from './score'
 import { teamOffense } from './teamPlay'
+import { accountLabel } from '@/lib/account'
 
 type Tab = 'daily' | 'team'
 
@@ -37,7 +38,7 @@ export function ReadPage() {
       title="QB reads"
       eyebrow="Read the coverage, make the throw"
       back={{ to: '/', label: 'Home' }}
-      account={snap.session?.user.email ?? 'Account'}
+      account={accountLabel(snap.session?.user.email, supabase == null ? 'Account' : null)}
       nav={staff}
       wide
     >

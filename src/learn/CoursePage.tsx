@@ -20,6 +20,7 @@ import {
   type LessonState,
 } from './courseView'
 import { useCourse, type CourseData } from './useCourse'
+import { accountLabel } from '@/lib/account'
 
 const STATE_ICON: Record<LessonState, typeof Circle> = {
   done: CheckCircle2,
@@ -56,7 +57,7 @@ export function CoursePage({
   }, [])
   const role = roleProp !== undefined ? roleProp : snap.role
   const signedIn = signedInProp ?? snap.session != null
-  const account = snap.session?.user.email ?? 'Account'
+  const account = accountLabel(snap.session?.user.email, supabase == null ? 'Account' : null)
   const { load, reload } = useCourse(snap.session?.user.id ?? null, initial)
   const [arrival, setArrival] = useState<Arrival>(() => {
     const back = purchaseReturn(search)

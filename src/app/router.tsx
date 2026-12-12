@@ -7,6 +7,7 @@ import {
   SignupPage,
 } from '../auth/pages'
 import { HomePage, SessionLayout, WatchPage } from './HomeGate'
+import { NotFoundPage, RouteErrorPage } from './NotFoundPage'
 import { ChartPage } from '../chart/ChartPage'
 import { ChartImportPage } from '../film/ChartImportPage'
 import { FilmPage } from '../film/FilmPage'
@@ -32,6 +33,8 @@ function ToDiagram() {
 const router = createBrowserRouter([
   {
     element: <SessionLayout />,
+    // A page that throws gets a branded error screen instead of the router's debug page.
+    errorElement: <RouteErrorPage />,
     children: [
       { path: '/', element: <HomePage /> },
       { path: '/login', element: <LoginPage /> },
@@ -93,6 +96,8 @@ const router = createBrowserRouter([
       },
       { path: '/draw', element: <ToDiagram /> },
       { path: '/dev/editor', element: <ToDiagram /> },
+      // Anything else (an old link, a typo, a hidden page) gets a way back home.
+      { path: '*', element: <NotFoundPage /> },
     ],
   },
 ])

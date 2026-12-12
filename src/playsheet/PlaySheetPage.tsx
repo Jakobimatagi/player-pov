@@ -49,6 +49,7 @@ import { PlayBoard, type SlotStatus } from './PlayBoard'
 import { READ_TRAINER_VISIBLE } from '../read/flags'
 import { ReadKeyPanel } from './ReadKeyPanel'
 import { RuleEditor, RuleView, VariantEditor } from './RuleEditor'
+import { accountLabel } from '@/lib/account'
 import './playsheet.css'
 
 interface SheetPlay {
@@ -443,7 +444,7 @@ export function PlaySheetPage() {
     <CoachLayout
       title={ready?.name ?? 'Play'}
       back={{ to: playerView ? '/' : '/playbook', label: playerView ? 'My plays' : 'Playbook' }}
-      account={snap.session?.user.email ?? 'Account'}
+      account={accountLabel(snap.session?.user.email, fixture ? 'Account' : null)}
       nav={!playerView}
       wide
       className="play-sheet"

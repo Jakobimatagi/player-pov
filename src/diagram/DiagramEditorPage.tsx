@@ -2,6 +2,7 @@ import { useEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore 
 import { Link, Navigate, useLocation, useNavigate, useSearchParams } from 'react-router'
 import { CoachLayout } from '../app/CoachLayout'
 import { getAuthSnap, subscribeAuth } from '../auth/session'
+import { loadRemoteScript, saveRemoteScript, ScriptConflictError } from '../data/diagrams'
 import { supabase } from '../data/supabase'
 import { honorDemoRoster } from '../playbook/archive'
 import { COLOR_HEX } from './colors'
@@ -30,7 +31,9 @@ import {
 import { createState, diagramReducer, drawType, nextId, type Tool } from './model'
 import {
   addPlay,
+  appendScript,
   browserStore,
+  forgetScript,
   goTo,
   positionLabel,
   putDiagram,
@@ -69,6 +72,8 @@ import { useScenePalette } from '../theme/useScenePalette'
 import { diagramDraft, stashDraft } from './draftPreview'
 import type { SaveStatus } from './saver'
 import { useRemoteSave } from './useRemoteSave'
+import { useDrawTargets, type DrawTargets } from './useDrawTargets'
+import { accountLabel } from '@/lib/account'
 import './diagram.css'
 import './editor-ui.css'
 
@@ -92,8 +97,10 @@ type Gesture =
   | { kind: 'area'; a: Pt }
   | { kind: 'lasso'; pts: Pt[] }
 
-function saveLabel(synced: boolean, status: SaveStatus): string {
-  if (!synced) return 'Saved on this device only'
+/** `fileable`: a signed-in coach's drawing that isn't in a playbook yet, so the team can't see it. */
+function saveLabel(synced: boolean, status: SaveStatus, fileable: boolean): string {
+  if (!synced)
+    return fileable ? 'Only on this device. Not in a playbook yet.' : 'Saved on this device only'
   switch (status) {
     case 'saving':
       return 'Saving…'
@@ -151,7 +158,7 @@ export function DiagramEditorPage() {
       eyebrow="Coach"
       back={back}
       wide
-      account={snap.session?.user.email ?? 'Coach Kim'}
+      account={accountLabel(snap.session?.user.email, demo ? 'Coach Kim' : null)}
     >
       {!lookup.settled ? (
         <p className="loading-line">Loading…</p>
@@ -228,13 +235,19 @@ function DiagramEditor({
   // the script on every pointer move, so the write waits for it to settle, and is flushed
   // when the page is hidden or the editor closes.
   const latest = useRef(script)
+  // Set once the drawing has been saved into a playbook, so this device stops keeping a copy.
+  const moved = useRef(false)
   useEffect(() => {
     latest.current = script
-    const timer = setTimeout(() => saveScript(key, script, browserStore()), 250)
+    const timer = setTimeout(() => {
+      if (!moved.current) saveScript(key, script, browserStore())
+    }, 250)
     return () => clearTimeout(timer)
   }, [key, script])
   useEffect(() => {
-    const flush = () => saveScript(key, latest.current, browserStore())
+    const flush = () => {
+      if (!moved.current) saveScript(key, latest.current, browserStore())
+    }
     const onHide = () => {
       if (document.visibilityState === 'hidden') flush()
     }
@@ -511,6 +524,38 @@ function DiagramEditor({
   }
   const [formationsOpen, setFormationsOpen] = useState(false)
 
+  // A signed-in coach drawing outside any playbook: offer the team's books to save it into.
+  const fileable = playbookId == null && !demo
+  const targets = useDrawTargets(
+    fileable ? snap.teamId : null,
+    snap.role,
+    snap.side,
+    snap.specialCoordinator,
+  )
+  const [filing, setFiling] = useState(false)
+  const [fileError, setFileError] = useState<string | null>(null)
+
+  async function fileInto(targetId: string) {
+    if (filing || targetId === '') return
+    setFiling(true)
+    setFileError(null)
+    try {
+      const existing = await loadRemoteScript(targetId)
+      const next = appendScript(existing?.script ?? null, script)
+      await saveRemoteScript(targetId, next, existing?.version ?? null)
+      moved.current = true
+      forgetScript(key, browserStore())
+      void navigate(`/diagram?playbook=${targetId}`, { replace: true })
+    } catch (error) {
+      setFileError(
+        error instanceof ScriptConflictError
+          ? 'That playbook just changed. Try again.'
+          : 'Couldn’t save to that playbook. Try again.',
+      )
+      setFiling(false)
+    }
+  }
+
   const play = script.plays[script.index]
   const tool = state.tool
   const shapeActive = tool === 'circle' || tool === 'triangle' || tool === 'text'
@@ -521,7 +566,7 @@ function DiagramEditor({
   const popAt = popoverPlayer != null ? toScreen(popoverPlayer, view) : null
 
   return (
-    <main className="dge-page">
+    <div className="dge-page">
       <div className="dge">
         <div className="dge-accent" />
 
@@ -561,11 +606,19 @@ function DiagramEditor({
             <span
               className="dge-saved"
               data-testid="autosave"
-              data-status={synced ? saveStatus : 'device'}
+              data-status={synced ? saveStatus : fileable ? 'unfiled' : 'device'}
               role="status"
             >
-              {saveLabel(synced, saveStatus)}
+              {saveLabel(synced, saveStatus, fileable)}
             </span>
+            {fileable ? (
+              <FileIntoBook
+                targets={targets}
+                filing={filing}
+                error={fileError}
+                onPick={(id) => void fileInto(id)}
+              />
+            ) : null}
             <label className="dge-preview-side">
               <select
                 aria-label="Our side in the 3D preview"
@@ -597,8 +650,12 @@ function DiagramEditor({
                 Reload
               </button>
             ) : null}
-            <Link className="dge-done" to={back}>
-              Done
+            <Link
+              className="dge-done"
+              to={back}
+              title={fileable ? 'This drawing stays on this device until you save it' : undefined}
+            >
+              {fileable ? 'Close' : 'Done'}
             </Link>
           </div>
         </header>
@@ -957,6 +1014,59 @@ function DiagramEditor({
           ))}
         </ol>
       </section>
-    </main>
+    </div>
+  )
+}
+
+/** Save a drawing made outside any playbook into one of the team's books. */
+function FileIntoBook({
+  targets,
+  filing,
+  error,
+  onPick,
+}: {
+  targets: DrawTargets
+  filing: boolean
+  error: string | null
+  onPick: (id: string) => void
+}) {
+  if (targets.status === 'idle' || targets.status === 'loading') return null
+  if (targets.status === 'error') {
+    return (
+      <span className="dge-saved" data-status="error" role="alert">
+        Couldn’t load your playbooks.
+      </span>
+    )
+  }
+  if (targets.targets.length === 0) {
+    return (
+      <Link className="dge-btn" to="/playbook">
+        Make a playbook to save this
+      </Link>
+    )
+  }
+  return (
+    <>
+      <select
+        className="dge-dropdown"
+        aria-label="Save to playbook"
+        data-testid="save-to-playbook"
+        value=""
+        disabled={filing}
+        onChange={(event) => onPick(event.currentTarget.value)}
+      >
+        <option value="">{filing ? 'Saving…' : 'Save to playbook…'}</option>
+        {targets.targets.map((target) => (
+          <option key={target.id} value={target.id}>
+            {target.label}
+          </option>
+        ))}
+      </select>
+      {error != null ? (
+        <span className="dge-saved" data-status="error" role="alert">
+          {error}
+        </span>
+      ) : null}
+    </>
   )
 }

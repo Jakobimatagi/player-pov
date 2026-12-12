@@ -25,6 +25,7 @@ import { EXAMPLE_GAME, rememberExport } from '../chart/exportSession'
 import { formatGameDate } from './filmView'
 import { readExport, type ImportPlan, type ReadExport, type ReadPlay } from './hudlImport'
 import { describeRead, playStatus, playSummary, type PlayStatus } from './chartImportView'
+import { accountLabel } from '@/lib/account'
 
 type Stage =
   | { kind: 'idle' }
@@ -195,7 +196,7 @@ export function ChartImportPage() {
     <CoachLayout
       title="Chart from film"
       eyebrow="Coach"
-      account={snap.session?.user.email ?? 'Coach'}
+      account={accountLabel(snap.session?.user.email, demo ? 'Coach' : null)}
     >
       <div className="grid gap-6">
         {demo ? (

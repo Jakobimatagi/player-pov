@@ -105,6 +105,11 @@
   color: var(--destructive);
 }
 
+/* A signed-in coach's drawing that isn't in a playbook yet: the team can't see it. */
+.dge-saved[data-status='unfiled'] {
+  color: var(--warning);
+}
+
 .dge-done {
   background: var(--primary);
   color: var(--primary-foreground);
@@ -474,10 +479,23 @@
 
 @media (max-width: 700px) {
   .dge-header,
-  .dge-secondary {
+  .dge-secondary,
+  .dge-right {
     flex-wrap: wrap;
   }
+  /* The search box takes its own row, so it isn't squeezed down to a few letters. */
+  .dge-search {
+    flex-basis: 100%;
+  }
   .dge-spacer {
+    display: none;
+  }
+}
+
+/* Keyboard shortcuts mean nothing on a touch screen, and the button would sit on the tab bar. */
+@media (max-width: 767px), (pointer: coarse) {
+  .dge-shortcuts,
+  .dge-shortcut-list {
     display: none;
   }
 }
