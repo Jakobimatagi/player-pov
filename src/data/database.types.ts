@@ -1091,6 +1091,14 @@ export type Database = {
         Args: Record<string, never>
         Returns: string[]
       }
+      is_admin: {
+        Args: Record<string, never>
+        Returns: boolean
+      }
+      admin_overview: {
+        Args: { p_weeks?: number }
+        Returns: Json
+      }
       accept_invite:
         | {
             Args: { p_invite_id: string }
