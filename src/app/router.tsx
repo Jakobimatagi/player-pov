@@ -19,6 +19,7 @@ import { CoursePage } from '../learn/CoursePage'
 import { LessonPage } from '../learn/LessonPage'
 import { RepsPage } from '../reps/RepsPage'
 import { ActivityPage } from '../team/ActivityPage'
+import { AdminPage } from '../admin/AdminPage'
 import { BillingPage } from '../team/BillingPage'
 import { DepthChartPage } from '../team/DepthChartPage'
 import { RosterSheetPage } from '../team/RosterSheetPage'
@@ -61,6 +62,8 @@ const router = createBrowserRouter([
       // Also the old /learn/<lesson> links, which redirect to /learn/football-iq/<lesson>.
       { path: '/learn/:course', element: <CoursePage /> },
       { path: '/learn/:course/:slug', element: <LessonPage /> },
+      // The owner's dashboard. Everyone else gets Page not found (see admin/AdminPage.tsx).
+      { path: '/admin', element: <AdminPage /> },
       // The 3D QB read trainer, hidden for now (see read/flags.ts).
       ...(READ_TRAINER_VISIBLE
         ? [

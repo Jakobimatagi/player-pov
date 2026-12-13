@@ -28,6 +28,7 @@ const PAGE_NAMES: ReadonlyArray<readonly [pattern: string, name: string]> = [
   ['/learn', 'Courses'],
   ['/learn/:course', 'Course'],
   ['/learn/:course/:slug', 'Lesson'],
+  ['/admin', 'Admin'],
   ['/read', 'QB reads'],
   ['/diagram', 'Draw a play'],
   ['/draw', 'Draw a play'],
