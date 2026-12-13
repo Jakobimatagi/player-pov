@@ -14,6 +14,7 @@ import { FilmPage } from '../film/FilmPage'
 import { PlaybookPage } from '../playbook/PlaybookPage'
 import { PlaySheetPage } from '../playsheet/PlaySheetPage'
 import { HomeworkPage } from '../reps/HomeworkPage'
+import { CatalogPage } from '../learn/CatalogPage'
 import { CoursePage } from '../learn/CoursePage'
 import { LessonPage } from '../learn/LessonPage'
 import { RepsPage } from '../reps/RepsPage'
@@ -56,8 +57,10 @@ const router = createBrowserRouter([
       { path: '/plays/:playId', element: <PlaySheetPage /> },
       { path: '/plays/:playId/reps', element: <RepsPage /> },
       { path: '/homework/:assignmentId', element: <HomeworkPage /> },
-      { path: '/learn', element: <CoursePage /> },
-      { path: '/learn/:slug', element: <LessonPage /> },
+      { path: '/learn', element: <CatalogPage /> },
+      // Also the old /learn/<lesson> links, which redirect to /learn/football-iq/<lesson>.
+      { path: '/learn/:course', element: <CoursePage /> },
+      { path: '/learn/:course/:slug', element: <LessonPage /> },
       // The 3D QB read trainer, hidden for now (see read/flags.ts).
       ...(READ_TRAINER_VISIBLE
         ? [

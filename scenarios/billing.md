@@ -44,7 +44,7 @@ The products are already there, in both the sandbox and live, and the code finds
 | `Scheme HQ Team`             | `team_yearly`    | `plan: team`    |
 | `Scheme HQ Program`          | `program_yearly` | `plan: program` |
 
-**Still to create (sandbox and live):** the Football IQ course, a one-time price, not a subscription. Product `Football IQ course`, one-time price **$29.00 USD**, lookup key `course_football_iq`. No price metadata is needed: the checkout carries `product: football_iq` and the buyer's user id itself. See `scenarios/course.md`.
+**Course prices (sandbox and live):** one-time prices, not subscriptions. `Football IQ course` **$29.00 USD**, lookup key `course_football_iq`; `Football Fundamentals course` **$29.00 USD**, lookup key `course_football_fundamentals`; `Both courses` **$45.00 USD**, lookup key `course_bundle`. No price metadata is needed: the checkout carries the product and the buyer's user id itself. Team plans include both courses for coaches, Program plans for coaches and players. See `scenarios/course.md`.
 
 **Live product names.** Checkout, the customer portal, receipts and invoices show the product name, so live uses the same names as the sandbox, each with a one-line description. The live account (`acct_1OvgzyDHhqGj7jZS`) also has three archived duplicate products from setup; leave them archived. If a product is ever renamed, change only its name and description: lookup keys and metadata are what the code and webhook read.
 

@@ -4,8 +4,9 @@ import { Lock } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { CHECKOUT_ENABLED } from '@/lib/checkout'
 import { CoachLayout } from '../app/CoachLayout'
-import { startCourseCheckout } from '../data/billing'
+import { startCourseCheckout, type CourseProduct } from '../data/billing'
 import type { TeamRole } from '../data/database.types'
+import type { CatalogCourse } from './catalog'
 import { unlockCall } from './courseView'
 
 /**
@@ -38,29 +39,34 @@ export function CourseFrame({
 }
 
 /**
- * Shown in place of locked lessons: the price and a Buy button that opens Stripe Checkout.
- * The purchase is recorded by the webhook, never here.
+ * Shown in place of locked lessons: the price and Buy buttons (this course, or both) that open
+ * Stripe Checkout. The purchase is recorded by the webhook, never here.
  */
 export function UnlockCard({
+  course,
   signedIn,
+  offerBundle = true,
   title = 'Unlock the full course',
   checkoutEnabled = CHECKOUT_ENABLED,
 }: {
+  course: CatalogCourse
   signedIn: boolean
+  /** False when the reader already has another course. */
+  offerBundle?: boolean
   title?: string
   checkoutEnabled?: boolean
 }) {
-  const call = unlockCall(signedIn, checkoutEnabled)
-  const [busy, setBusy] = useState(false)
+  const call = unlockCall(course, signedIn, checkoutEnabled, offerBundle)
+  const [busy, setBusy] = useState<CourseProduct | null>(null)
   const [error, setError] = useState<string | null>(null)
 
-  const buy = () => {
-    setBusy(true)
+  const buy = (product: CourseProduct) => {
+    setBusy(product)
     setError(null)
-    startCourseCheckout().then(
+    startCourseCheckout(product, course.id).then(
       (url) => window.location.assign(url),
       (err: unknown) => {
-        setBusy(false)
+        setBusy(null)
         setError(err instanceof Error ? err.message : 'Could not start checkout')
       },
     )
@@ -85,9 +91,27 @@ export function UnlockCard({
         </Button>
       )}
       {call.action.kind === 'buy' && (
-        <Button size="lg" className="shrink-0 px-4" onClick={buy} disabled={busy}>
-          {busy ? 'Opening checkout…' : call.action.label}
-        </Button>
+        <div className="flex shrink-0 flex-col gap-2">
+          <Button
+            size="lg"
+            className="px-4"
+            onClick={() => buy(course.product)}
+            disabled={busy != null}
+          >
+            {busy === course.product ? 'Opening checkout…' : call.action.label}
+          </Button>
+          {call.action.bundleLabel != null && (
+            <Button
+              size="lg"
+              variant="secondary"
+              className="px-4"
+              onClick={() => buy('courses_bundle')}
+              disabled={busy != null}
+            >
+              {busy === 'courses_bundle' ? 'Opening checkout…' : call.action.bundleLabel}
+            </Button>
+          )}
+        </div>
       )}
       {call.action.kind === 'soon' && (
         <Button size="lg" variant="secondary" className="shrink-0 px-4" disabled>

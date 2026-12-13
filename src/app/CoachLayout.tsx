@@ -77,7 +77,7 @@ function coachSections(): NavSection[] {
     label: 'Tools',
     items: [
       { to: '/diagram', label: 'Draw a play', icon: PenLine },
-      { to: '/learn', label: 'Football IQ course', icon: GraduationCap },
+      { to: '/learn', label: 'Courses', icon: GraduationCap },
     ],
   })
   return sections

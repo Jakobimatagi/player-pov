@@ -2,6 +2,8 @@ import { supabase } from './supabase'
 
 /** A lesson in the outline. Locked lessons are listed too; their text is not. */
 export interface CourseLesson {
+  /** The course id, e.g. football-iq. */
+  course: string
   slug: string
   modulePosition: number
   moduleTitle: string
@@ -19,14 +21,17 @@ function client() {
   return supabase
 }
 
-export async function listLessons(): Promise<CourseLesson[]> {
+/** One course's outline, in order. */
+export async function listLessons(course: string): Promise<CourseLesson[]> {
   const { data, error } = await client()
     .from('course_lessons')
     .select('*')
+    .eq('course', course)
     .order('module_position')
     .order('position')
   if (error) throw new Error(error.message)
   return data.map((r) => ({
+    course: r.course,
     slug: r.slug,
     modulePosition: r.module_position,
     moduleTitle: r.module_title,
@@ -39,14 +44,17 @@ export async function listLessons(): Promise<CourseLesson[]> {
   }))
 }
 
-/** True when the caller has bought the course. False when signed out. */
-export async function getCourseAccess(): Promise<boolean> {
+/**
+ * Ids of the courses the caller can read in full: bought on its own or in the bundle, or
+ * included in their team's plan. Empty when signed out.
+ */
+export async function getCourseAccess(): Promise<string[]> {
   const db = client()
   const { data: auth } = await db.auth.getSession()
-  if (auth.session == null) return false
+  if (auth.session == null) return []
   const { data, error } = await db.rpc('course_access')
   if (error) throw new Error(error.message)
-  return data === true
+  return data ?? []
 }
 
 /** The lesson text, or null when the caller cannot read it (locked) or it is not written. */

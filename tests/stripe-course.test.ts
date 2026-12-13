@@ -21,12 +21,21 @@ describe('stripe course purchase', () => {
   it('reads the buyer, payment and amount from a paid course checkout', () => {
     expect(coursePurchase(paid)).toEqual({
       user: 'user-uuid',
+      product: 'football_iq',
       session: 'cs_1',
       paymentIntent: 'pi_1',
       customer: 'cus_1',
       amount: 2900,
       currency: 'usd',
     })
+  })
+
+  it('accepts the second course and the bundle', () => {
+    for (const product of ['football_fundamentals', 'courses_bundle']) {
+      expect(coursePurchase({ ...paid, metadata: { product, user_id: 'u' } })?.product).toBe(
+        product,
+      )
+    }
   })
 
   it('falls back to client_reference_id for the buyer', () => {

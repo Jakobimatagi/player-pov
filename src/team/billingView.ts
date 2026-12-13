@@ -12,12 +12,13 @@ export const PAID_PLANS: readonly { id: PaidPlan; price: string; blurb: string }
     id: 'team',
     price: '$499 / year',
     blurb:
-      'Unlimited coaches, players and plays. Homework, scout packs and depth chart. Charting plays from your Hudl film is coming this season.',
+      'Unlimited coaches, players and plays. Homework, scout packs and depth chart. Both courses for your coaches. Charting plays from your Hudl film is coming this season.',
   },
   {
     id: 'program',
     price: '$899 / year',
-    blurb: 'Everything in Team, Hudl charting too, for up to 4 teams, and a setup call.',
+    blurb:
+      'Everything in Team, Hudl charting too, for up to 4 teams, both courses for every coach and player, and a setup call.',
   },
 ]
 

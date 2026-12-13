@@ -7,11 +7,14 @@ import {
   type CourseLesson,
 } from '../data/course'
 import { supabase } from '../data/supabase'
-import { DEMO_COURSE } from './demoCourse'
+import { demoCourse } from './demoCourse'
 
 export interface CourseData {
   lessons: CourseLesson[]
+  /** The caller can read every lesson of this course. */
   access: boolean
+  /** Every course the caller can read in full, for the bundle offer. Empty when signed out. */
+  owned?: string[]
   finished: string[]
 }
 
@@ -19,11 +22,11 @@ export type CourseLoad =
   { status: 'loading' } | { status: 'error'; text: string } | { status: 'ready'; data: CourseData }
 
 /**
- * The outline, whether the caller has the full course, and what they have finished.
+ * One course's outline, whether the caller has all of it, and what they have finished.
  * `initial` renders without fetching (tests and fixtures). Reloads when `sessionKey` changes,
  * so signing in or out refreshes access.
  */
-export function useCourse(sessionKey: string | null, initial?: CourseData) {
+export function useCourse(course: string, sessionKey: string | null, initial?: CourseData) {
   const [generation, setGeneration] = useState(0)
   /** Fetches again, keeping the current page on screen meanwhile (after a purchase). */
   const reload = useCallback(() => setGeneration((n) => n + 1), [])
@@ -31,16 +34,17 @@ export function useCourse(sessionKey: string | null, initial?: CourseData) {
     initial != null
       ? { status: 'ready', data: initial }
       : supabase == null
-        ? { status: 'ready', data: DEMO_COURSE }
+        ? { status: 'ready', data: demoCourse(course) }
         : { status: 'loading' },
   )
 
   useEffect(() => {
     if (initial != null || supabase == null) return
     let live = true
-    Promise.all([listLessons(), getCourseAccess(), listFinished()])
-      .then(([lessons, access, finished]) => {
-        if (live) setLoad({ status: 'ready', data: { lessons, access, finished } })
+    Promise.all([listLessons(course), getCourseAccess(), listFinished()])
+      .then(([lessons, owned, finished]) => {
+        const access = owned.includes(course)
+        if (live) setLoad({ status: 'ready', data: { lessons, access, owned, finished } })
       })
       .catch((err: unknown) => {
         if (live) {
@@ -53,7 +57,7 @@ export function useCourse(sessionKey: string | null, initial?: CourseData) {
     return () => {
       live = false
     }
-  }, [initial, sessionKey, generation])
+  }, [course, initial, sessionKey, generation])
 
   /** Marks a lesson finished or not, updating the page before the save returns. */
   const toggleFinished = useCallback(async (slug: string, done: boolean) => {

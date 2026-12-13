@@ -1016,10 +1016,11 @@ export type Database = {
         Update: Record<string, never>
         Relationships: []
       }
-      /** One row per course buyer. Each user reads their own; the Stripe webhook writes. */
+      /** One row per buyer and product. Each user reads their own; the Stripe webhook writes. */
       course_purchases: {
         Row: {
           user_id: string
+          product: 'football_iq' | 'football_fundamentals' | 'courses_bundle'
           stripe_checkout_session: string
           stripe_payment_intent: string | null
           stripe_customer: string | null
@@ -1032,10 +1033,18 @@ export type Database = {
         Update: Record<string, never>
         Relationships: []
       }
-      /** The course outline. Anyone can read it; migrations write it. */
+      /** Every course, in catalog order. Anyone can read it; migrations write it. */
+      courses: {
+        Row: { id: string; position: number; title: string; tagline: string }
+        Insert: Record<string, never>
+        Update: Record<string, never>
+        Relationships: []
+      }
+      /** The course outlines. Anyone can read them; migrations write them. */
       course_lessons: {
         Row: {
           slug: string
+          course: string
           module_position: number
           module_title: string
           position: number
@@ -1049,7 +1058,7 @@ export type Database = {
         Update: Record<string, never>
         Relationships: []
       }
-      /** Lesson text. Readable when the lesson is free or the caller has bought the course. */
+      /** Lesson text. Readable when the lesson is free or the caller has its course. */
       course_lesson_bodies: {
         Row: { slug: string; body: string }
         Insert: Record<string, never>
@@ -1077,9 +1086,10 @@ export type Database = {
       }
     }
     Functions: {
+      /** Ids of the courses the caller can read in full (bought, bundle or plan). */
       course_access: {
         Args: Record<string, never>
-        Returns: boolean
+        Returns: string[]
       }
       accept_invite:
         | {

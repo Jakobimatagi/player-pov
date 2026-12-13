@@ -7,7 +7,7 @@
 // A database error returns 500 so Stripe retries.
 //
 // Course purchases: checkout.session.completed (and async_payment_succeeded) for a paid
-// Football IQ checkout records the buyer through public.course_apply_purchase. A full
+// course or bundle checkout records the buyer through public.course_apply_purchase. A full
 // refund (charge.refunded) takes access away through public.course_apply_refund. Charges
 // that are not for the course match no purchase and change nothing.
 //
@@ -60,6 +60,7 @@ Deno.serve(async (req) => {
       p_event_id: event.id,
       p_event_type: event.type,
       p_user: purchase.user,
+      p_product: purchase.product,
       p_session: purchase.session,
       p_payment_intent: purchase.paymentIntent,
       p_customer: purchase.customer,
