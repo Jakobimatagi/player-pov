@@ -1,8 +1,5 @@
 import type { CourseLesson } from '../data/course'
-
-export const COURSE_TITLE = 'Football IQ'
-export const COURSE_TAGLINE =
-  'Learn the language your coaches use, so the playbook makes sense the first time.'
+import { BUNDLE_PRICE, COURSE_PRICE, coursePath, type CatalogCourse } from './catalog'
 
 /**
  * True while the reader's team role is still being read (the session, then its membership).
@@ -87,35 +84,43 @@ export function neighbours(
   return { prev: flat[i - 1] ?? null, next: flat[i + 1] ?? null }
 }
 
-/** The one-time price, as Stripe charges it (lookup key course_football_iq). */
-export const COURSE_PRICE = '$29'
-
 export type UnlockAction =
   | { kind: 'sign-in'; to: string; label: string }
-  | { kind: 'buy'; label: string }
+  | { kind: 'buy'; label: string; bundleLabel: string | null }
   | { kind: 'soon'; label: string }
 
-/** What the locked message says and what its button does. */
+/**
+ * What the locked message says and what its buttons do. The bundle is offered only to a
+ * reader who has no course yet; one who has the other course buys this one on its own.
+ */
 export function unlockCall(
+  course: Pick<CatalogCourse, 'id' | 'title'>,
   signedIn: boolean,
   checkoutEnabled: boolean,
+  offerBundle = true,
 ): { text: string; action: UnlockAction } {
-  const text = `Module 1 is free. Every other lesson unlocks with a one-time ${COURSE_PRICE} purchase. It is yours for good, on any team or none.`
+  const both = offerBundle ? `, or get both courses for ${BUNDLE_PRICE}` : ''
+  const text = `Module 1 is free. The rest of ${course.title} unlocks with a one-time ${COURSE_PRICE} purchase${both}. It is yours for good, on any team or none. Coaches on a Team or Program plan, and players on a Program plan, already have every course.`
   if (!checkoutEnabled) {
     return { text, action: { kind: 'soon', label: 'Coming soon' } }
   }
   if (!signedIn) {
-    return {
-      text,
-      action: { kind: 'sign-in', to: '/login?next=%2Flearn', label: 'Sign in to buy' },
-    }
+    const next = encodeURIComponent(coursePath(course.id))
+    return { text, action: { kind: 'sign-in', to: `/login?next=${next}`, label: 'Sign in to buy' } }
   }
-  return { text, action: { kind: 'buy', label: `Buy the course · ${COURSE_PRICE}` } }
+  return {
+    text,
+    action: {
+      kind: 'buy',
+      label: `Buy ${course.title} · ${COURSE_PRICE}`,
+      bundleLabel: offerBundle ? `Both courses · ${BUNDLE_PRICE}` : null,
+    },
+  }
 }
 
 export type PurchaseReturn = 'success' | 'canceled' | null
 
-/** Stripe sends the buyer back to /learn?purchase=success or ?purchase=canceled. */
+/** Stripe sends the buyer back with ?purchase=success or ?purchase=canceled. */
 export function purchaseReturn(search: string): PurchaseReturn {
   const value = new URLSearchParams(search).get('purchase')
   return value === 'success' || value === 'canceled' ? value : null

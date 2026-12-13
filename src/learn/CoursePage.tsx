@@ -1,5 +1,5 @@
 import { useEffect, useState, useSyncExternalStore } from 'react'
-import { Link, useLocation } from 'react-router'
+import { Link, Navigate, useLocation, useParams } from 'react-router'
 import { ArrowRight, CheckCircle2, ChevronRight, Circle, Clock, Lock } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -8,10 +8,9 @@ import { getAuthSnap, startAuth, subscribeAuth } from '../auth/session'
 import { getCourseAccess } from '../data/course'
 import type { TeamRole } from '../data/database.types'
 import { supabase } from '../data/supabase'
+import { findCourse, isLegacyLessonSlug, lessonPath, type CatalogCourse } from './catalog'
 import { CourseFrame, UnlockCard } from './CourseFrame'
 import {
-  COURSE_TAGLINE,
-  COURSE_TITLE,
   groupModules,
   lessonState,
   nextLesson,
@@ -36,16 +35,70 @@ const POLL_MS = 2000
 const POLL_TRIES = 15
 
 /**
- * /learn: the Football IQ course. Module 1 is free to everyone; the rest is a one-time
- * purchase per person. Locked lessons stay in the list so readers see what they get.
+ * /learn/:course: one course. Module 1 is free to everyone; the rest is a one-time purchase
+ * per person, or comes with a team plan. Locked lessons stay in the list so readers see what
+ * they get. /learn/<lesson> links from when Football IQ was the only course redirect.
  */
 export function CoursePage({
+  course: courseProp,
   initial,
   role: roleProp,
   signedIn: signedInProp,
   checkoutEnabled,
 }: {
+  course?: string
   /** Renders without fetching (tests). */
+  initial?: CourseData
+  role?: TeamRole | null
+  signedIn?: boolean
+  checkoutEnabled?: boolean
+}) {
+  const params = useParams()
+  const id = courseProp ?? params.course ?? ''
+  const course = findCourse(id)
+  if (course == null) {
+    if (isLegacyLessonSlug(id)) return <Navigate to={lessonPath('football-iq', id)} replace />
+    return <CourseNotFound role={roleProp} />
+  }
+  return (
+    <CourseView
+      key={course.id}
+      course={course}
+      initial={initial}
+      role={roleProp}
+      signedIn={signedInProp}
+      checkoutEnabled={checkoutEnabled}
+    />
+  )
+}
+
+function CourseNotFound({ role: roleProp }: { role?: TeamRole | null }) {
+  const snap = useSyncExternalStore(subscribeAuth, getAuthSnap, getAuthSnap)
+  useEffect(() => {
+    startAuth()
+  }, [])
+  const role = roleProp !== undefined ? roleProp : roleLoading(snap) ? undefined : snap.role
+  const account = accountLabel(snap.session?.user.email, supabase == null ? 'Account' : null)
+  return (
+    <CourseFrame role={role} account={account} title="Course not found">
+      <p>
+        There&apos;s no course at this address.{' '}
+        <Link to="/learn" className="text-primary underline-offset-4 hover:underline">
+          See all courses
+        </Link>
+      </p>
+    </CourseFrame>
+  )
+}
+
+function CourseView({
+  course,
+  initial,
+  role: roleProp,
+  signedIn: signedInProp,
+  checkoutEnabled,
+}: {
+  course: CatalogCourse
   initial?: CourseData
   role?: TeamRole | null
   signedIn?: boolean
@@ -60,7 +113,7 @@ export function CoursePage({
   const role = roleProp !== undefined ? roleProp : roleLoading(snap) ? undefined : snap.role
   const signedIn = signedInProp ?? snap.session != null
   const account = accountLabel(snap.session?.user.email, supabase == null ? 'Account' : null)
-  const { load, reload } = useCourse(snap.session?.user.id ?? null, initial)
+  const { load, reload } = useCourse(course.id, snap.session?.user.id ?? null, initial)
   const [arrival, setArrival] = useState<Arrival>(() => {
     const back = purchaseReturn(search)
     return back === 'success' ? 'waiting' : back === 'canceled' ? 'canceled' : 'none'
@@ -75,10 +128,10 @@ export function CoursePage({
     const tick = () => {
       tries++
       void getCourseAccess()
-        .catch(() => false)
-        .then((access) => {
+        .catch((): string[] => [])
+        .then((owned) => {
           if (!live) return
-          if (access) {
+          if (owned.includes(course.id)) {
             setArrival('arrived')
             reload()
           } else if (tries >= POLL_TRIES) setArrival('slow')
@@ -90,28 +143,45 @@ export function CoursePage({
       live = false
       window.clearTimeout(timer)
     }
-  }, [arrival, reload])
+  }, [arrival, reload, course.id])
 
   return (
-    <CourseFrame role={role} account={account} title={COURSE_TITLE} eyebrow="Course">
-      {arrival !== 'none' && <ArrivalNote arrival={arrival} />}
+    <CourseFrame
+      role={role}
+      account={account}
+      title={course.title}
+      eyebrow="Course"
+      back={{ to: '/learn', label: 'Courses' }}
+    >
+      {arrival !== 'none' && <ArrivalNote arrival={arrival} title={course.title} />}
       {load.status === 'loading' && <p className="text-sm text-muted-foreground">Loading…</p>}
       {load.status === 'error' && <p>Couldn&apos;t load the course. {load.text}</p>}
       {load.status === 'ready' && (
-        <CourseOutline data={load.data} signedIn={signedIn} checkoutEnabled={checkoutEnabled} />
+        <CourseOutline
+          course={course}
+          data={load.data}
+          signedIn={signedIn}
+          checkoutEnabled={checkoutEnabled}
+        />
       )}
     </CourseFrame>
   )
 }
 
-const ARRIVAL_TEXT: Record<Exclude<Arrival, 'none'>, string> = {
-  waiting: 'Thanks for buying Football IQ. Unlocking your lessons…',
-  arrived: 'Football IQ is yours. Every lesson is unlocked.',
-  slow: 'Your payment went through, and your lessons will unlock in a minute. Refresh the page if they are still locked.',
-  canceled: 'Checkout was canceled. You have not been charged.',
+function arrivalText(arrival: Exclude<Arrival, 'none'>, title: string): string {
+  switch (arrival) {
+    case 'waiting':
+      return 'Thanks for your purchase. Unlocking your lessons…'
+    case 'arrived':
+      return `${title} is yours. Every lesson is unlocked.`
+    case 'slow':
+      return 'Your payment went through, and your lessons will unlock in a minute. Refresh the page if they are still locked.'
+    case 'canceled':
+      return 'Checkout was canceled. You have not been charged.'
+  }
 }
 
-function ArrivalNote({ arrival }: { arrival: Exclude<Arrival, 'none'> }) {
+function ArrivalNote({ arrival, title }: { arrival: Exclude<Arrival, 'none'>; title: string }) {
   return (
     <p
       role="status"
@@ -120,16 +190,18 @@ function ArrivalNote({ arrival }: { arrival: Exclude<Arrival, 'none'> }) {
         arrival === 'arrived' ? 'border-success/40 bg-success/10' : 'bg-card',
       )}
     >
-      {ARRIVAL_TEXT[arrival]}
+      {arrivalText(arrival, title)}
     </p>
   )
 }
 
 function CourseOutline({
+  course,
   data,
   signedIn,
   checkoutEnabled,
 }: {
+  course: CatalogCourse
   data: CourseData
   signedIn: boolean
   checkoutEnabled?: boolean
@@ -143,7 +215,7 @@ function CourseOutline({
   return (
     <div className="space-y-6">
       <section className="rounded-xl border bg-card p-5">
-        <p className="text-lg leading-7">{COURSE_TAGLINE}</p>
+        <p className="text-lg leading-7">{course.tagline}</p>
         <p className="mt-2 text-sm text-muted-foreground">
           {modules.length} modules · {data.lessons.length} lessons · about{' '}
           {totalMinutes < 90 ? `${totalMinutes} minutes` : `${Math.round(totalMinutes / 60)} hours`}
@@ -173,7 +245,7 @@ function CourseOutline({
         )}
         {next != null && (
           <Button asChild size="lg" className="mt-4 px-4">
-            <Link to={`/learn/${next.slug}`}>
+            <Link to={lessonPath(course.id, next.slug)}>
               {stats.done === 0 ? 'Start' : 'Continue'}: {next.title}
               <ArrowRight data-icon="inline-end" />
             </Link>
@@ -181,7 +253,14 @@ function CourseOutline({
         )}
       </section>
 
-      {!data.access && <UnlockCard signedIn={signedIn} checkoutEnabled={checkoutEnabled} />}
+      {!data.access && (
+        <UnlockCard
+          course={course}
+          signedIn={signedIn}
+          offerBundle={(data.owned ?? []).length === 0}
+          checkoutEnabled={checkoutEnabled}
+        />
+      )}
 
       {modules.map((mod) => {
         const allFree = mod.lessons.every((l) => l.free)
@@ -226,7 +305,7 @@ function CourseOutline({
                       <div className="flex items-center gap-3 p-4 opacity-60">{inner}</div>
                     ) : (
                       <Link
-                        to={`/learn/${lesson.slug}`}
+                        to={lessonPath(course.id, lesson.slug)}
                         className="group flex items-center gap-3 p-4 transition-colors outline-none hover:bg-accent/60 focus-visible:focus-ring"
                       >
                         {inner}

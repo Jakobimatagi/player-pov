@@ -4,8 +4,10 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { MemoryRouter } from 'react-router'
 import { describe, expect, it } from 'vitest'
 // @ts-expect-error plain .mjs script without types
-import { courseSql, loadCourse, newestContentMigration } from '../scripts/build-course.mjs'
+import { courseSql, loadCatalog, newestContentMigration } from '../scripts/build-course.mjs'
 import type { CourseLesson } from '../src/data/course'
+import { COURSES, findCourse, isLegacyLessonSlug } from '../src/learn/catalog'
+import { CatalogPage } from '../src/learn/CatalogPage'
 import { CoursePage } from '../src/learn/CoursePage'
 import {
   groupModules,
@@ -20,6 +22,7 @@ import { LessonPage } from '../src/learn/LessonPage'
 import { parseInline, parseLesson } from '../src/learn/markdown'
 
 const lesson = (slug: string, m: number, p: number, extra: Partial<CourseLesson> = {}) => ({
+  course: 'football-iq',
   slug,
   modulePosition: m,
   moduleTitle: `Module ${m}`,
@@ -47,6 +50,13 @@ describe('lesson markdown', () => {
       { kind: 'text', text: ' is ' },
       { kind: 'italic', text: 'wide' },
       { kind: 'text', text: '.' },
+    ])
+  })
+
+  it('reads _underscore_ italics, as Prettier writes them, but not snake_case words', () => {
+    expect(parseInline('_Point: stay low._ and a snake_case_word')).toEqual([
+      { kind: 'italic', text: 'Point: stay low.' },
+      { kind: 'text', text: ' and a snake_case_word' },
     ])
   })
 
@@ -95,6 +105,7 @@ describe('lesson markdown', () => {
         MemoryRouter,
         null,
         createElement(LessonPage, {
+          course: 'football-iq',
           slug: 'a',
           initial: { lessons: LESSONS, access: false, finished: [] },
           initialBody: 'Hello <script>alert(1)</script>',
@@ -139,14 +150,28 @@ describe('course view', () => {
     expect(neighbours(LESSONS, 'a').prev).toBeNull()
   })
 
-  it('offers the one-time purchase to anyone signed in, whatever their team or plan', () => {
-    expect(unlockCall(true, true).action).toEqual({ kind: 'buy', label: 'Buy the course · $29' })
-    expect(unlockCall(true, true).text).toContain('one-time $29')
-    expect(unlockCall(false, true).action).toMatchObject({
-      kind: 'sign-in',
-      to: '/login?next=%2Flearn',
+  const iq = { id: 'football-iq', title: 'Football IQ' }
+
+  it('offers the course and the bundle to anyone signed in, whatever their team or plan', () => {
+    expect(unlockCall(iq, true, true).action).toEqual({
+      kind: 'buy',
+      label: 'Buy Football IQ · $29',
+      bundleLabel: 'Both courses · $45',
     })
-    expect(unlockCall(true, false).action.kind).toBe('soon')
+    expect(unlockCall(iq, true, true).text).toContain('one-time $29')
+    expect(unlockCall(iq, true, true).text).toContain('both courses for $45')
+    expect(unlockCall(iq, true, true).text).toContain('Team or Program plan')
+    expect(unlockCall(iq, false, true).action).toMatchObject({
+      kind: 'sign-in',
+      to: '/login?next=%2Flearn%2Ffootball-iq',
+    })
+    expect(unlockCall(iq, true, false).action.kind).toBe('soon')
+  })
+
+  it('drops the bundle for a reader who already has the other course', () => {
+    const call = unlockCall(iq, true, true, false)
+    expect(call.action).toMatchObject({ kind: 'buy', bundleLabel: null })
+    expect(call.text).not.toContain('$45')
   })
 
   it('reads the purchase return from Stripe', () => {
@@ -164,6 +189,7 @@ describe('course pages', () => {
   it('says Coming soon while checkout is off', () => {
     const html = render(
       createElement(CoursePage, {
+        course: 'football-iq',
         initial: { lessons: LESSONS, access: false, finished: [] },
         role: null,
         signedIn: true,
@@ -171,20 +197,23 @@ describe('course pages', () => {
       }),
     )
     expect(html).toContain('Coming soon')
-    expect(html).not.toContain('Buy the course')
+    expect(html).not.toContain('Buy Football IQ')
   })
 
   it('shows locked lessons and the Buy button without access', () => {
     const html = render(
       createElement(CoursePage, {
-        initial: { lessons: LESSONS, access: false, finished: [] },
+        course: 'football-iq',
+        initial: { lessons: LESSONS, access: false, owned: [], finished: [] },
         role: 'player',
         signedIn: true,
         checkoutEnabled: true,
       }),
     )
     expect(html).toContain('data-testid="unlock-card"')
-    expect(html).toContain('Buy the course · $29')
+    expect(html).toContain('Buy Football IQ · $29')
+    expect(html).toContain('Both courses · $45')
+    expect(html).toContain('href="/learn/football-iq/a"')
     expect(html).toContain('data-state="locked"')
     expect(html).toContain('Coming soon')
     expect(html).toContain('Start: a')
@@ -193,6 +222,7 @@ describe('course pages', () => {
   it('hides the upgrade card with access and continues where the reader left off', () => {
     const html = render(
       createElement(CoursePage, {
+        course: 'football-iq',
         initial: { lessons: LESSONS, access: true, finished: ['a', 'b'] },
         role: 'player',
         signedIn: true,
@@ -207,8 +237,14 @@ describe('course pages', () => {
   it('shows the summary and upgrade card on a locked lesson, never its text', () => {
     const html = render(
       createElement(LessonPage, {
+        course: 'football-iq',
         slug: 'c',
-        initial: { lessons: LESSONS, access: false, finished: [] },
+        initial: {
+          lessons: LESSONS,
+          access: false,
+          owned: ['football-fundamentals'],
+          finished: [],
+        },
         initialBody: null,
         role: 'player',
         signedIn: true,
@@ -217,21 +253,80 @@ describe('course pages', () => {
     expect(html).toContain('About c')
     expect(html).toContain('This lesson is part of the full course')
     expect(html).not.toContain('lesson-body')
+    // Already owns the other course, so no bundle.
+    expect(html).not.toContain('$45')
+  })
+
+  it('says a lesson from another course is not in this one', () => {
+    const html = render(
+      createElement(LessonPage, {
+        course: 'football-fundamentals',
+        slug: 'a',
+        initial: { lessons: [], access: false, finished: [] },
+        initialBody: null,
+        role: 'player',
+        signedIn: true,
+      }),
+    )
+    expect(html).toContain('Lesson not found')
+  })
+
+  it('lists every course on the catalog with what the reader has', () => {
+    const html = render(createElement(CatalogPage, { owned: ['football-iq'], role: 'player' }))
+    expect(html).toContain('href="/learn/football-iq"')
+    expect(html).toContain('href="/learn/football-fundamentals"')
+    expect(html).toContain('Yours')
+    expect(html).toContain('Module 1 free · $29')
+    expect(html).toContain('$45 for both')
+  })
+
+  it('says an unknown course is not found', () => {
+    const html = render(createElement(CoursePage, { course: 'nope', role: 'player' }))
+    expect(html).toContain('Course not found')
+  })
+})
+
+describe('course catalog', () => {
+  it('lists Football IQ first, then Football Fundamentals, with products for checkout', () => {
+    expect(COURSES.map((c) => [c.id, c.product])).toEqual([
+      ['football-iq', 'football_iq'],
+      ['football-fundamentals', 'football_fundamentals'],
+    ])
+    expect(findCourse('nope')).toBeNull()
+  })
+
+  it('knows old /learn/<lesson> links are Football IQ lessons', () => {
+    expect(isLegacyLessonSlug('reading-the-field')).toBe(true)
+    expect(isLegacyLessonSlug('shoulder-tackling')).toBe(false)
+    expect(isLegacyLessonSlug('football-iq')).toBe(false)
   })
 })
 
 describe('course content', () => {
-  const course = loadCourse() as { lessons: (CourseLesson & { body: string | null })[] }
+  type Built = { id: string; lessons: (CourseLesson & { body: string | null })[] }
+  const catalog = loadCatalog() as { courses: Built[]; lessons: Built['lessons'] }
 
-  it('has a free first module and only free lessons there', () => {
-    const first = course.lessons.filter((l) => l.modulePosition === 1)
-    expect(first.length).toBeGreaterThan(0)
-    expect(first.every((l) => l.free && l.body != null)).toBe(true)
-    expect(course.lessons.filter((l) => l.modulePosition > 1).some((l) => l.free)).toBe(false)
+  it('builds the same courses the app lists', () => {
+    expect(catalog.courses.map((c) => c.id)).toEqual(COURSES.map((c) => c.id))
+  })
+
+  it('has a free first module in every course and only free lessons there', () => {
+    for (const course of catalog.courses) {
+      const first = course.lessons.filter((l) => l.modulePosition === 1)
+      expect(first.length, course.id).toBeGreaterThan(0)
+      expect(
+        first.every((l) => l.free && l.body != null),
+        course.id,
+      ).toBe(true)
+      expect(
+        course.lessons.filter((l) => l.modulePosition > 1).some((l) => l.free),
+        course.id,
+      ).toBe(false)
+    }
   })
 
   it('ends every written lesson with Check yourself questions that parse', () => {
-    for (const l of course.lessons.filter((x) => x.body != null)) {
+    for (const l of catalog.lessons.filter((x) => x.body != null)) {
       const blocks = parseLesson(l.body!)
       const at = blocks.findIndex((b) => b.kind === 'h2' && b.text === 'Check yourself')
       expect(at, l.slug).toBeGreaterThan(0)
@@ -246,14 +341,14 @@ describe('course content', () => {
   it('has an up-to-date content migration', () => {
     const newest = newestContentMigration() as string | null
     expect(newest, 'run node scripts/build-course.mjs').not.toBeNull()
-    expect(readFileSync(newest!, 'utf8')).toBe(courseSql(course))
+    expect(readFileSync(newest!, 'utf8')).toBe(courseSql(catalog))
   })
 })
 
 describe('demo course', () => {
   it('bundles the text of free lessons only', async () => {
-    const { DEMO_BODIES, DEMO_COURSE } = await import('../src/learn/demoCourse')
-    const free = new Set(DEMO_COURSE.lessons.filter((l) => l.free).map((l) => l.slug))
+    const { DEMO_BODIES, DEMO_ALL_LESSONS } = await import('../src/learn/demoCourse')
+    const free = new Set(DEMO_ALL_LESSONS.filter((l) => l.free).map((l) => l.slug))
     expect(Object.keys(DEMO_BODIES).every((slug) => free.has(slug))).toBe(true)
     expect(Object.keys(DEMO_BODIES)).toHaveLength(free.size)
   })

@@ -7,7 +7,7 @@
  *   > a coach's note
  *   | a | b |   (first row is the header, second row is the --- separator)
  *   Q: question / A: answer   (pairs, rendered as tap-to-reveal checks)
- *   **bold** and *italic* inside any text
+ *   **bold** and *italic* (or _italic_, as Prettier writes it) inside any text
  */
 
 export type Inline = { kind: 'text' | 'bold' | 'italic'; text: string }
@@ -22,13 +22,15 @@ export type Block =
 
 export function parseInline(text: string): Inline[] {
   const out: Inline[] = []
-  const re = /\*\*(.+?)\*\*|\*(.+?)\*/g
+  // _italic_ only at word edges, so snake_case words stay plain.
+  const re = /\*\*(.+?)\*\*|\*(.+?)\*|(?<![\w_])_([^_\s](?:[^_]*?[^_\s])?)_(?![\w_])/g
   let last = 0
   for (const m of text.matchAll(re)) {
     const at = m.index
     if (at > last) out.push({ kind: 'text', text: text.slice(last, at) })
     if (m[1] != null) out.push({ kind: 'bold', text: m[1] })
     else if (m[2] != null) out.push({ kind: 'italic', text: m[2] })
+    else if (m[3] != null) out.push({ kind: 'italic', text: m[3] })
     last = at + m[0].length
   }
   if (last < text.length) out.push({ kind: 'text', text: text.slice(last) })

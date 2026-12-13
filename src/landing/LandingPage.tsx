@@ -76,6 +76,7 @@ const PLANS: readonly Plan[] = [
       'Draw plays, playbook, play sheets',
       { off: 'Homework and scout packs' },
       { off: 'Chart plays from your Hudl film' },
+      { off: 'Courses included' },
     ],
   },
   {
@@ -89,6 +90,7 @@ const PLANS: readonly Plan[] = [
       'Everything in Starter',
       'Homework and rep tracking',
       'Scout packs, depth chart, activity',
+      'Both courses for your coaches',
       { text: 'Chart plays from your Hudl film', soon: true },
     ],
   },
@@ -98,6 +100,7 @@ const PLANS: readonly Plan[] = [
     note: 'Up to 4 teams in one program',
     rows: [
       'Everything in Team, for 4 teams',
+      'Both courses for every coach and player',
       { text: 'Chart from Hudl film for every team', soon: true },
       'Setup call with your staff',
     ],

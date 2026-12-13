@@ -6,19 +6,21 @@ import { getAuthSnap, startAuth, subscribeAuth } from '../auth/session'
 import { getLessonBody } from '../data/course'
 import type { TeamRole } from '../data/database.types'
 import { supabase } from '../data/supabase'
+import { coursePath, findCourse, lessonPath } from './catalog'
 import { CourseFrame, UnlockCard } from './CourseFrame'
 import { DEMO_BODIES } from './demoCourse'
-import { COURSE_TITLE, lessonState, neighbours, roleLoading } from './courseView'
+import { lessonState, neighbours, roleLoading } from './courseView'
 import { LessonBody } from './LessonBody'
 import { useCourse, type CourseData } from './useCourse'
 import { accountLabel } from '@/lib/account'
 
 type Body = { status: 'loading' } | { status: 'error' } | { status: 'ready'; text: string | null }
 
-/** /learn/:slug: one lesson, a Finished button, and the lessons either side. */
+/** /learn/:course/:slug: one lesson, a Finished button, and the lessons either side. */
 export function LessonPage({
   initial,
   initialBody,
+  course: courseProp,
   slug: slugProp,
   role: roleProp,
   signedIn: signedInProp,
@@ -27,6 +29,7 @@ export function LessonPage({
   /** Renders without fetching (tests). */
   initial?: CourseData
   initialBody?: string | null
+  course?: string
   slug?: string
   role?: TeamRole | null
   signedIn?: boolean
@@ -34,6 +37,8 @@ export function LessonPage({
 }) {
   const params = useParams()
   const slug = slugProp ?? params.slug ?? ''
+  const courseId = courseProp ?? params.course ?? ''
+  const course = findCourse(courseId)
   const snap = useSyncExternalStore(subscribeAuth, getAuthSnap, getAuthSnap)
   useEffect(() => {
     startAuth()
@@ -43,7 +48,7 @@ export function LessonPage({
   const signedIn = signedInProp ?? snap.session != null
   const account = accountLabel(snap.session?.user.email, supabase == null ? 'Account' : null)
   const userId = snap.session?.user.id ?? null
-  const { load, toggleFinished } = useCourse(userId, initial)
+  const { load, toggleFinished } = useCourse(courseId, userId, initial)
 
   const [fetched, setFetched] = useState<{ key: string; body: Body } | null>(null)
   const bodyKey = `${slug}:${userId ?? ''}`
@@ -73,9 +78,12 @@ export function LessonPage({
   }, [slug])
 
   const lesson = load.status === 'ready' ? load.data.lessons.find((l) => l.slug === slug) : null
-  const back = { to: '/learn', label: COURSE_TITLE }
+  const back =
+    course != null
+      ? { to: coursePath(course.id), label: course.title }
+      : { to: '/learn', label: 'Courses' }
 
-  if (load.status !== 'ready') {
+  if (course != null && load.status !== 'ready') {
     return (
       <CourseFrame role={role} account={account} title="Lesson" back={back}>
         <p className="text-sm text-muted-foreground">
@@ -84,12 +92,12 @@ export function LessonPage({
       </CourseFrame>
     )
   }
-  if (lesson == null) {
+  if (course == null || lesson == null) {
     return (
       <CourseFrame role={role} account={account} title="Lesson not found" back={back}>
         <p>
           That lesson isn&apos;t in the course.{' '}
-          <Link to="/learn" className="text-primary underline-offset-4 hover:underline">
+          <Link to={back.to} className="text-primary underline-offset-4 hover:underline">
             See all lessons
           </Link>
         </p>
@@ -97,7 +105,9 @@ export function LessonPage({
     )
   }
 
+  if (load.status !== 'ready') return null
   const finished = new Set(load.data.finished)
+  const offerBundle = (load.data.owned ?? []).length === 0
   const state = lessonState(lesson, load.data.access, finished)
   const { prev, next } = neighbours(load.data.lessons, slug)
   const done = state === 'done'
@@ -124,7 +134,9 @@ export function LessonPage({
         <div className="mt-6 space-y-4">
           <p className="text-lg leading-7">{lesson.summary}</p>
           <UnlockCard
+            course={course}
             signedIn={signedIn}
+            offerBundle={offerBundle}
             checkoutEnabled={checkoutEnabled}
             title="This lesson is part of the full course"
           />
@@ -138,7 +150,9 @@ export function LessonPage({
           {body.status === 'error' && <p className="mt-6">Couldn&apos;t load this lesson.</p>}
           {body.status === 'ready' && body.text == null && (
             <UnlockCard
+              course={course}
               signedIn={signedIn}
+              offerBundle={offerBundle}
               checkoutEnabled={checkoutEnabled}
               title="This lesson is part of the full course"
             />
@@ -173,7 +187,7 @@ export function LessonPage({
       <nav className="mt-8 grid gap-3 sm:grid-cols-2" aria-label="Lessons">
         {prev != null ? (
           <Link
-            to={`/learn/${prev.slug}`}
+            to={lessonPath(course.id, prev.slug)}
             className="group rounded-xl border p-4 transition-colors hover:bg-accent/60"
           >
             <span className="flex items-center gap-1 text-xs text-muted-foreground">
@@ -186,7 +200,7 @@ export function LessonPage({
         )}
         {next != null && (
           <Link
-            to={`/learn/${next.slug}`}
+            to={lessonPath(course.id, next.slug)}
             className="group rounded-xl border p-4 text-right transition-colors hover:bg-accent/60"
           >
             <span className="flex items-center justify-end gap-1 text-xs text-muted-foreground">

@@ -89,7 +89,7 @@ begin
       execute 'select count(*) from public.billing_accounts where id = $1' into n
         using nullif(current_setting('test.team_a_account', true), '')::uuid;
       known := true;
-    elsif r.relname in ('course_lessons', 'course_lesson_bodies') then
+    elsif r.relname in ('courses', 'course_lessons', 'course_lesson_bodies') then
       -- Course content shared by every user, not team data (supabase/tests/course.test.sql).
       n := 0;
       known := true;

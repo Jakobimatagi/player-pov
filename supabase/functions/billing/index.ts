@@ -2,12 +2,15 @@
 //
 //   { action: 'checkout', teamId, plan: 'team' | 'program' } → { url } of a Stripe Checkout page
 //   { action: 'portal', teamId }                             → { url } of the Stripe customer portal
-//   { action: 'course_checkout' }                            → { url } to buy the Football IQ course
+//   { action: 'course_checkout', product, course? }          → { url } to buy a course or the bundle
 //
 // Plans: only the team's head coach gets a URL; everyone else gets 403.
-// The course is a one-time payment for the signed-in user's own account (any role, any plan,
-// with or without a team). Its price has lookup key course_football_iq. The webhook records
-// the purchase from checkout.session.completed; a buyer who already has it gets 409. The plan changes only when
+// Courses are one-time payments for the signed-in user's own account (any role, any plan,
+// with or without a team). product is football_iq, football_fundamentals or courses_bundle,
+// with prices under lookup keys course_football_iq, course_football_fundamentals and
+// course_bundle. The webhook records the purchase from checkout.session.completed. A buyer
+// who can already read what they are buying (bought it, or a plan includes it) gets 409.
+// The plan changes only when
 // the stripe-webhook function hears from Stripe, never from here. Prices are found by
 // lookup key (team_yearly, program_yearly), so test and live mode run the same code.
 //
@@ -48,7 +51,22 @@ function corsFor(req: Request): Record<string, string> {
   }
 }
 
-type Body = { action?: string; teamId?: string; plan?: string }
+type Body = { action?: string; teamId?: string; plan?: string; product?: string; course?: string }
+
+const COURSE_IDS = ['football-iq', 'football-fundamentals']
+
+/** The courses each product unlocks. */
+const COURSE_PRODUCTS: Record<string, string[]> = {
+  football_iq: ['football-iq'],
+  football_fundamentals: ['football-fundamentals'],
+  courses_bundle: COURSE_IDS,
+}
+
+const LOOKUP_KEY: Record<string, string> = {
+  football_iq: 'course_football_iq',
+  football_fundamentals: 'course_football_fundamentals',
+  courses_bundle: 'course_bundle',
+}
 
 type Account = {
   id: string
@@ -65,8 +83,18 @@ class HttpError extends Error {
   }
 }
 
-async function courseCheckout(req: Request): Promise<{ url: string }> {
-  if (!CHECKOUT_ENABLED) throw new HttpError(503, 'The course is coming soon')
+async function courseCheckout(req: Request, body: Body): Promise<{ url: string }> {
+  if (!CHECKOUT_ENABLED) throw new HttpError(503, 'Courses are coming soon')
+  const product = body.product
+  if (typeof product !== 'string' || !(product in COURSE_PRODUCTS)) {
+    throw new HttpError(400, 'Unknown course')
+  }
+  const courses = COURSE_PRODUCTS[product]
+  // Stripe sends the buyer back to the course page they bought from (the bundle can be bought
+  // from either course).
+  const back =
+    typeof body.course === 'string' && courses.includes(body.course) ? body.course : courses[0]
+  const returnTo = `/learn/${back}`
   const url = Deno.env.get('SUPABASE_URL') ?? ''
   const user = createClient(url, Deno.env.get('SUPABASE_ANON_KEY') ?? '', {
     global: { headers: { Authorization: req.headers.get('Authorization') ?? '' } },
@@ -74,21 +102,27 @@ async function courseCheckout(req: Request): Promise<{ url: string }> {
   const { data: auth } = await user.auth.getUser()
   if (auth.user == null) throw new HttpError(401, 'Sign in required')
 
-  const admin = createClient(url, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? '')
-  const { data: owned } = await admin
-    .from('course_purchases')
-    .select('refunded_at')
-    .eq('user_id', auth.user.id)
-    .maybeSingle()
-  if (owned != null && owned.refunded_at == null) {
-    throw new HttpError(409, 'You already own the course')
+  // course_access() runs as the buyer, so it counts purchases and plans the same way the
+  // lesson policies do.
+  const { data: access, error } = await user.rpc('course_access')
+  if (error) throw new HttpError(500, 'Could not check your courses')
+  const owned = new Set((access as string[] | null) ?? [])
+  if (courses.every((c) => owned.has(c))) {
+    throw new HttpError(
+      409,
+      courses.length > 1 ? 'You already have both courses' : 'You already have this course',
+    )
+  }
+  if (product === 'courses_bundle' && owned.size > 0) {
+    throw new HttpError(409, 'You already have a course, so buy the other one on its own')
   }
 
-  const prices = await stripe.prices.list({ lookup_keys: ['course_football_iq'], active: true })
+  const key = LOOKUP_KEY[product]
+  const prices = await stripe.prices.list({ lookup_keys: [key], active: true })
   const price = prices.data[0]
-  if (price == null) throw new HttpError(500, 'No active price for course_football_iq')
+  if (price == null) throw new HttpError(500, `No active price for ${key}`)
 
-  const metadata = { product: 'football_iq', user_id: auth.user.id }
+  const metadata = { product, user_id: auth.user.id }
   const session = await stripe.checkout.sessions.create({
     mode: 'payment',
     line_items: [{ price: price.id, quantity: 1 }],
@@ -98,8 +132,8 @@ async function courseCheckout(req: Request): Promise<{ url: string }> {
     metadata,
     payment_intent_data: { metadata },
     allow_promotion_codes: true,
-    success_url: `${APP_URL}/learn?purchase=success`,
-    cancel_url: `${APP_URL}/learn?purchase=canceled`,
+    success_url: `${APP_URL}${returnTo}?purchase=success`,
+    cancel_url: `${APP_URL}${returnTo}?purchase=canceled`,
   })
   if (session.url == null) throw new HttpError(500, 'Checkout did not return a URL')
   return { url: session.url }
@@ -107,7 +141,7 @@ async function courseCheckout(req: Request): Promise<{ url: string }> {
 
 async function handle(req: Request): Promise<{ url: string }> {
   const body = (await req.json().catch(() => ({}))) as Body
-  if (body.action === 'course_checkout') return courseCheckout(req)
+  if (body.action === 'course_checkout') return courseCheckout(req, body)
   if (body.action !== 'checkout' && body.action !== 'portal') {
     throw new HttpError(400, 'Unknown action')
   }

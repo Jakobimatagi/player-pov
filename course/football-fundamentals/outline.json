@@ -1,0 +1,190 @@
+{
+  "title": "Football Fundamentals",
+  "tagline": "Stance, footwork, hands and tackling: the technique every position is built on.",
+  "modules": [
+    {
+      "title": "Every player",
+      "lessons": [
+        {
+          "slug": "athletic-stance-and-get-off",
+          "title": "Stance and get-off",
+          "summary": "A balanced stance and a fast, low first step win more snaps than size does.",
+          "minutes": 7,
+          "free": true
+        },
+        {
+          "slug": "pad-level-and-leverage",
+          "title": "Pad level, hands and leverage",
+          "summary": "The low player usually wins. Learn where your pads, hands and hips belong in contact.",
+          "minutes": 8,
+          "free": true
+        },
+        {
+          "slug": "shoulder-tackling",
+          "title": "Safe shoulder tackling",
+          "summary": "Approach, near foot and near shoulder, wrap and drive, with the head out of contact.",
+          "minutes": 11,
+          "free": true
+        },
+        {
+          "slug": "pursuit-angles",
+          "title": "Pursuit angles",
+          "summary": "Take the angle that meets the ball carrier, not the one that chases them.",
+          "minutes": 7,
+          "free": true
+        },
+        {
+          "slug": "ball-security",
+          "title": "Ball security",
+          "summary": "How to carry, switch and protect the ball in traffic, for every player who touches it.",
+          "minutes": 7,
+          "free": true
+        }
+      ]
+    },
+    {
+      "title": "Offense: the line and the quarterback",
+      "lessons": [
+        {
+          "slug": "run-blocking-footwork",
+          "title": "Run blocking footwork and hands",
+          "summary": "Drive, reach and down blocks: the first two steps, inside hands and finishing.",
+          "minutes": 8
+        },
+        {
+          "slug": "pass-sets-and-punch",
+          "title": "Pass sets, punch and anchor",
+          "summary": "How linemen set, time their hands and hold their ground against power and speed.",
+          "minutes": 9
+        },
+        {
+          "slug": "qb-drops-and-pocket",
+          "title": "Quarterback drops and pocket movement",
+          "summary": "Under center and shotgun footwork, the hitch, and sliding without dropping your eyes.",
+          "minutes": 8
+        },
+        {
+          "slug": "qb-throwing-mechanics",
+          "title": "Throwing mechanics",
+          "summary": "Grip, base, hip and shoulder turn, and a follow-through that keeps the ball on target.",
+          "minutes": 8
+        }
+      ]
+    },
+    {
+      "title": "Offense: receivers and backs",
+      "lessons": [
+        {
+          "slug": "wr-stance-and-releases",
+          "title": "Receiver stance and releases",
+          "summary": "Getting off the line clean against press and off coverage.",
+          "minutes": 9
+        },
+        {
+          "slug": "routes-and-the-catch",
+          "title": "Running routes and making the catch",
+          "summary": "Stems, the top of the route, hand placement and tucking the ball away.",
+          "minutes": 8
+        },
+        {
+          "slug": "rb-footwork-and-cuts",
+          "title": "Running back footwork and cuts",
+          "summary": "Stance, the mesh, pressing the line and making one clean cut.",
+          "minutes": 8
+        },
+        {
+          "slug": "rb-pass-protection",
+          "title": "Running back pass protection",
+          "summary": "Scanning for pressure, stepping up and taking on a blitzer the right way.",
+          "minutes": 8
+        }
+      ]
+    },
+    {
+      "title": "Defense: the front",
+      "lessons": [
+        {
+          "slug": "dl-get-off-and-block-shedding",
+          "title": "Defensive line get-off and block shedding",
+          "summary": "Stance, the first step, striking with the hands and getting off blocks.",
+          "minutes": 8
+        },
+        {
+          "slug": "pass-rush-plan",
+          "title": "Pass rush moves and a rush plan",
+          "summary": "The core moves, when to use each, and how to build counters.",
+          "minutes": 8
+        },
+        {
+          "slug": "lb-reads-and-fits",
+          "title": "Linebacker reads and fits",
+          "summary": "Read steps, keys, taking on blocks and filling your gap.",
+          "minutes": 8
+        }
+      ]
+    },
+    {
+      "title": "Defense: the secondary",
+      "lessons": [
+        {
+          "slug": "db-backpedal-and-breaks",
+          "title": "Backpedal, turns and breaks",
+          "summary": "The defensive back's stance, pedal, hip turns and drive on the ball.",
+          "minutes": 8
+        },
+        {
+          "slug": "press-and-off-man",
+          "title": "Press and off-man technique",
+          "summary": "Jamming at the line, playing from depth and staying in phase with a receiver.",
+          "minutes": 8
+        },
+        {
+          "slug": "playing-the-ball",
+          "title": "Playing the ball in the air",
+          "summary": "Finding the ball, attacking the catch point and finishing without a flag.",
+          "minutes": 6
+        }
+      ]
+    },
+    {
+      "title": "Special teams",
+      "lessons": [
+        {
+          "slug": "kick-coverage",
+          "title": "Kick coverage",
+          "summary": "Lanes, getting downfield, beating blocks in space and keeping leverage.",
+          "minutes": 8
+        },
+        {
+          "slug": "punt-protection-and-returns",
+          "title": "Punt protection and returns",
+          "summary": "Protecting the punter, fielding the ball safely and blocking on a return.",
+          "minutes": 9
+        },
+        {
+          "slug": "snapper-holder-kicker",
+          "title": "Snapper, holder and kicker",
+          "summary": "The timing and habits behind a clean field goal or extra point.",
+          "minutes": 8
+        }
+      ]
+    },
+    {
+      "title": "Coaching the fundamentals",
+      "lessons": [
+        {
+          "slug": "everyday-drills",
+          "title": "Everyday drills",
+          "summary": "A short daily circuit for each position group, and how to keep it sharp.",
+          "minutes": 8
+        },
+        {
+          "slug": "safe-contact-progression",
+          "title": "A safe contact progression",
+          "summary": "Building from air to bags to live contact, and how much full contact a week needs.",
+          "minutes": 8
+        }
+      ]
+    }
+  ]
+}

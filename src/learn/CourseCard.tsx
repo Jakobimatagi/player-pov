@@ -1,8 +1,8 @@
 import { Link } from 'react-router'
 import { ChevronRight, GraduationCap } from 'lucide-react'
-import { COURSE_TAGLINE, COURSE_TITLE } from './courseView'
+import { COURSES } from './catalog'
 
-/** Player Home link to the course. */
+/** Player Home link to the courses. */
 export function CourseCard() {
   return (
     <Link
@@ -13,8 +13,11 @@ export function CourseCard() {
         <GraduationCap className="size-5" />
       </span>
       <span className="min-w-0 flex-1">
-        <span className="block font-semibold">{COURSE_TITLE} course</span>
-        <span className="block text-sm text-muted-foreground">{COURSE_TAGLINE}</span>
+        <span className="block font-semibold">Courses</span>
+        <span className="block text-sm text-muted-foreground">
+          {COURSES.map((c) => c.title).join(' and ')}: learn the game and the technique, one short
+          lesson at a time.
+        </span>
       </span>
       <ChevronRight className="size-4 text-muted-foreground transition-transform group-hover:translate-x-0.5" />
     </Link>

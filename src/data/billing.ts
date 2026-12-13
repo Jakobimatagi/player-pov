@@ -60,9 +60,15 @@ export function startCheckout(teamId: string, plan: PaidPlan): Promise<string> {
   return callBilling({ action: 'checkout', teamId, plan })
 }
 
-/** A Stripe Checkout URL to buy the Football IQ course for the signed-in user. */
-export function startCourseCheckout(): Promise<string> {
-  return callBilling({ action: 'course_checkout' })
+/** What a course checkout sells: one course (its id with underscores), or both courses. */
+export type CourseProduct = 'football_iq' | 'football_fundamentals' | 'courses_bundle'
+
+/**
+ * A Stripe Checkout URL to buy a course, or the bundle, for the signed-in user. Stripe sends
+ * them back to `course`'s page.
+ */
+export function startCourseCheckout(product: CourseProduct, course: string): Promise<string> {
+  return callBilling({ action: 'course_checkout', product, course })
 }
 
 /** A Stripe customer portal URL (card, cancel, receipts). Head coach only. */

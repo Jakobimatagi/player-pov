@@ -10,8 +10,9 @@ describe('page titles', () => {
     expect(pageTitle('/login')).toBe('Log in · Scheme HQ')
     expect(pageTitle('/team')).toBe('Team · Scheme HQ')
     expect(pageTitle('/team/depth')).toBe('Depth chart · Scheme HQ')
-    expect(pageTitle('/learn')).toBe('Football IQ course · Scheme HQ')
-    expect(pageTitle('/learn/what-is-a-formation')).toBe('Lesson · Scheme HQ')
+    expect(pageTitle('/learn')).toBe('Courses · Scheme HQ')
+    expect(pageTitle('/learn/football-fundamentals')).toBe('Course · Scheme HQ')
+    expect(pageTitle('/learn/football-iq/what-is-a-formation')).toBe('Lesson · Scheme HQ')
   })
 
   it('matches pages with ids in the path', () => {
