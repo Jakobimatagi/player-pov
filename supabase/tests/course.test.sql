@@ -79,7 +79,7 @@ language sql
 as $$
   select body from public.course_lesson_bodies
   where slug in ('test-free', 'test-paid', 'test-fun-free', 'test-fun-paid')
-  order by slug
+  order by body
 $$;
 grant execute on function pg_temp.bodies() to anon, authenticated;
 
