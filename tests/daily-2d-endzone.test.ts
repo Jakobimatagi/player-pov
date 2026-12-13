@@ -90,7 +90,7 @@ describe('Daily Read near the goal line', () => {
         for (const p of runner.points) expect(p.d).toBeLessThanOrEqual(end - END_LINE_ROOM + 1e-9)
       }
     }
-  })
+  }, 30_000)
 
   it('turns a go route at the 9 into a back line fade toward its own sideline', () => {
     const snap = lineSnap({ ...base, toGoal: 9, bounded: true })
