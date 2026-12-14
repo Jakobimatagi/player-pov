@@ -12,6 +12,8 @@ const PAGE_NAMES: ReadonlyArray<readonly [pattern: string, name: string]> = [
   ['/forgot-password', 'Forgot password'],
   ['/reset-password', 'Reset password'],
   ['/accept-invite', 'Accept invite'],
+  ['/terms', 'Terms of Service'],
+  ['/privacy', 'Privacy Policy'],
   ['/watch/*', 'Watch'],
   ['/team', 'Team'],
   ['/team/roster', 'Roster sheet'],

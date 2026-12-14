@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react'
+import { Link } from 'react-router'
 import { Wordmark } from '@/components/brand/Wordmark'
 import { BRAND } from '@/lib/brand'
 
@@ -38,5 +39,22 @@ export function AuthField({ label, children }: { label: string; children: ReactN
       <span>{label}</span>
       {children}
     </label>
+  )
+}
+
+/** The line above a button that creates an account or starts a purchase. */
+export function LegalAgreement({ action }: { action: string }) {
+  return (
+    <p className="mt-3 text-sm text-muted-foreground" data-testid="legal-agreement">
+      By {action}, you agree to the{' '}
+      <Link to="/terms" className="underline hover:text-foreground">
+        Terms of Service
+      </Link>{' '}
+      and{' '}
+      <Link to="/privacy" className="underline hover:text-foreground">
+        Privacy Policy
+      </Link>
+      .
+    </p>
   )
 }
