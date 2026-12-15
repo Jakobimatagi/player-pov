@@ -41,4 +41,18 @@ begin
   if missing is not null then
     raise exception 'view is not security_invoker: %', missing;
   end if;
+
+  -- Because roster_public skips row security, its grants must stay narrow: anon gets
+  -- nothing and authenticated gets SELECT only.
+  select string_agg(grantee || ' ' || privilege_type, ', ' order by grantee, privilege_type)
+  into missing
+  from information_schema.role_table_grants
+  where table_schema = 'public'
+    and table_name = 'roster_public'
+    and grantee in ('PUBLIC', 'anon', 'authenticated')
+    and not (grantee = 'authenticated' and privilege_type = 'SELECT');
+
+  if missing is not null then
+    raise exception 'roster_public has extra grants: %', missing;
+  end if;
 end $$;
