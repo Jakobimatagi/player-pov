@@ -221,8 +221,3 @@ export function resolveThemePalette(read?: (token: string) => string): ThemePale
     preview: group(PALETTE_TOKENS.preview, FALLBACK_PALETTE.preview, get),
   }
 }
-
-/** The diagram palette for the page's current theme. */
-export function resolvePalette(): ScenePalette {
-  return resolveThemePalette().diagram
-}
