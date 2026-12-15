@@ -19,11 +19,12 @@ export const LEGAL: {
   refunds: string | null
 } = {
   draft: true,
-  updated: 'December 14, 2026',
-  company: null,
-  email: null,
-  governingState: null,
-  refunds: null,
+  updated: 'December 15, 2026',
+  company: 'Kobi Matagi, doing business as Scheme HQ',
+  email: 'support@schemehq.app',
+  governingState: 'Utah',
+  refunds:
+    'You can get a full refund for a yearly plan if you ask within 14 days of paying. You can get a full refund for a course or the course bundle if you ask within 7 days of buying and have not opened a paid lesson. After that, payments are not refundable unless the law requires it. To ask for a refund, email us.',
 }
 
 /** True when every business detail is filled in. */

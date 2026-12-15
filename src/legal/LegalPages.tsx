@@ -29,7 +29,16 @@ function Fill({ value, label }: { value: string | null; label: string }) {
 }
 
 const Company = () => <Fill value={LEGAL.company} label="legal business name" />
-const Email = () => <Fill value={LEGAL.email} label="contact email" />
+function Email() {
+  if (LEGAL.email == null || LEGAL.email.trim() === '') {
+    return <Fill value={null} label="contact email" />
+  }
+  return (
+    <a href={`mailto:${LEGAL.email}`} className="text-foreground underline">
+      {LEGAL.email}
+    </a>
+  )
+}
 
 function Section({ title, children }: { title: string; children: ReactNode }) {
   return (
