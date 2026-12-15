@@ -195,14 +195,3 @@ export async function setCoachGroups(
   if (error) throw new Error(error.message)
   if ((data ?? []).length === 0) throw new Error('Only the head coach can change coach rooms.')
 }
-
-/** Folder names by id, for task lists outside the playbook page. */
-export async function folderNames(ids: readonly string[]): Promise<Map<string, string>> {
-  if (ids.length === 0) return new Map()
-  const { data, error } = await client()
-    .from('playbooks')
-    .select('id, name')
-    .in('id', [...ids])
-  if (error) throw new Error(error.message)
-  return new Map((data ?? []).map((row) => [row.id, row.name]))
-}

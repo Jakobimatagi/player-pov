@@ -17,12 +17,6 @@ export interface PlayRow {
   published_at: string | null
 }
 
-export interface PlaybookRow {
-  id: string
-  name: string
-  playCount: number
-}
-
 const PLAY_COLUMNS =
   'id, team_id, name, side, current_version, default_look_id, updated_at, published_at'
 
@@ -284,32 +278,6 @@ export async function restorePlay(playId: string): Promise<void> {
     .select('id')
   if (error) throw new Error(error.message)
   if (data == null || data.length === 0) throw new Error('Could not restore this play')
-}
-
-export async function listPlaybooks(teamId: string): Promise<PlaybookRow[]> {
-  const db = client()
-  const { data, error } = await db
-    .from('playbooks')
-    .select('id, name')
-    .eq('team_id', teamId)
-    .is('archived_at', null)
-    .order('name')
-  if (error) throw new Error(error.message)
-  const books = data ?? []
-  if (books.length === 0) return []
-  const { data: links, error: linkError } = await db
-    .from('playbook_plays')
-    .select('playbook_id')
-    .in(
-      'playbook_id',
-      books.map((book) => book.id),
-    )
-  if (linkError) throw new Error(linkError.message)
-  return books.map((book) => ({
-    id: book.id,
-    name: book.name,
-    playCount: (links ?? []).filter((link) => link.playbook_id === book.id).length,
-  }))
 }
 
 export async function addToPlaybook(playbookId: string, playId: string, sort = 0): Promise<void> {

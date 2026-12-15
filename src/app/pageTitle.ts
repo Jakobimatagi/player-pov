@@ -33,7 +33,6 @@ const PAGE_NAMES: ReadonlyArray<readonly [pattern: string, name: string]> = [
   ['/diagram', 'Draw a play'],
   ['/draw', 'Draw a play'],
   ['/dev/editor', 'Draw a play'],
-  ['/dev/calibrate', 'Calibrate'],
   ['/dev/detect', 'Detect players'],
 ]
 

@@ -23,9 +23,6 @@ export async function fingerprintClip(file: Blob): Promise<ClipFingerprint> {
   return { size: file.size, sha256: hex(await crypto.subtle.digest('SHA-256', data)) }
 }
 
-export const sameFingerprint = (a: ClipFingerprint, b: ClipFingerprint) =>
-  a.size === b.size && a.sha256 === b.sha256
-
 // ---------------------------------------------------------------------------------------
 // MP4 / MOV length from the movie header (moov → mvhd). The top-level boxes are walked by
 // reading only their 8 or 16 byte headers, so moov is found at the start or the end.

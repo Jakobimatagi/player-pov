@@ -26,16 +26,4 @@ export const DEMO_FILMS: Film[] = [
     status: 'done',
     createdAt: '2026-11-14T15:00:00Z',
   },
-  {
-    id: 'demo-3',
-    teamId: 'demo',
-    folderId: null,
-    title: 'Scrimmage end zone',
-    opponent: null,
-    gameDate: '2026-08-15',
-    source: 'upload',
-    durationMs: 4_980_000,
-    status: 'charting',
-    createdAt: '2026-08-16T15:00:00Z',
-  },
 ]
