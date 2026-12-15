@@ -1,4 +1,4 @@
-import type { DepthNote, MyDepthNote, MyDepthSpot } from './depthNotes'
+import type { DepthNote } from './depthNotes'
 
 /** The signed-in coach in demo mode (no backend). Acts as head coach. */
 export const DEMO_COACH_ID = 'demo-coach'
@@ -100,21 +100,3 @@ export const DEMO_NOTES: DepthNote[] = [
     4,
   ),
 ]
-
-/** Player Home demo: the player's spots and the notes shared with them. */
-export const DEMO_MY_SPOTS: MyDepthSpot[] = [
-  { slot: 'LT', rank: 2, depth: 3 },
-  { slot: 'FG_LT', rank: 1, depth: 2 },
-]
-
-export const DEMO_MY_NOTES: MyDepthNote[] = DEMO_NOTES.filter(
-  (row) => row.rosterPlayerId === 'demo-9' && row.shared,
-).map((row) => ({
-  id: row.id,
-  slot: row.slot,
-  body: row.body,
-  authorName: row.authorName,
-  createdAt: row.createdAt,
-  updatedAt: row.updatedAt,
-  sharedAt: row.sharedAt,
-}))

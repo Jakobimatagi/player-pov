@@ -4,8 +4,6 @@ Recommended plans and prices for Scheme HQ, based on what the app costs to run (
 
 > **Status: recommendation, not live.** There is no billing in the app yet. Prices are in US dollars per year.
 
-> `plans.png` predates #105 and still shows film storage and the film add-on. It is no longer linked here; regenerate it before using it anywhere.
-
 ---
 
 ## The plans

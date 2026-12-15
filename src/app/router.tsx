@@ -84,14 +84,6 @@ const router = createBrowserRouter([
           return { Component: DiagramEditorPage }
         },
       },
-      // Field calibration on a local clip (#100), until the chart page (#99) hosts it.
-      {
-        path: '/dev/calibrate',
-        lazy: async () => {
-          const { CalibratePage } = await import('../vision/CalibratePage')
-          return { Component: CalibratePage }
-        },
-      },
       // Player detection timing on a local clip (#101), until assisted tracking hosts it.
       {
         path: '/dev/detect',

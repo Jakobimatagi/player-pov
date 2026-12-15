@@ -253,12 +253,6 @@ function FilmRow({
           touched.
         </p>
       ) : null}
-      {film.source === 'upload' ? (
-        <p className="text-sm text-muted-foreground">
-          This game was uploaded before Scheme HQ stopped storing video. Its plays and tags are
-          kept; the video is no longer available here.
-        </p>
-      ) : null}
     </li>
   )
 }

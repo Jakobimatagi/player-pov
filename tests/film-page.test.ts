@@ -50,8 +50,6 @@ describe('film page (no backend)', () => {
     expect(html).toContain('Charting')
     expect(html).toContain('Done')
     expect(html).toContain('Open export')
-    expect(html).toContain('1:23:00')
-    expect(html).toContain('the video is no longer available here')
     expect(html).not.toContain('Watch')
   })
 })
