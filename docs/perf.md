@@ -32,14 +32,22 @@ The p95 gate is unchanged: this SwiftShader run is not a Celeron, and a 10 minut
 
 ## Player detection (issue #101)
 
-Not measured yet. These numbers need a real Hudl clip and a mid-range laptop with WebGPU, and neither was available when the detector landed.
+Measured 2026-12-06 on a real Hudl Wide clip. **Gate met:** 2.1–2.5 s for an 8 s clip on WebGPU (gate 15 s), and no main-thread long tasks. WASM takes 46 s for the same clip.
 
 Gate: one 8 second clip in under 15 s on WebGPU, with no main-thread long task over 100 ms. Record the WASM time too.
 
 How to measure: run `npm run fetch-model`, then `npm run dev`, and open `/dev/detect`. Open a clip, pick a backend and press **Detect players**. Run it twice, because the first run includes the model download and later runs read it from the cache. The page prints a row for the table below. Long tasks are counted with `PerformanceObserver('longtask')`, which works in Chromium only.
 
-| Model | Backend | Decode | Clip | Frames | Wall | Run mean | Run p95 | Long tasks |
-| ----- | ------- | ------ | ---- | ------ | ---- | -------- | ------- | ---------- |
-|       |         |        |      |        |      |          |         |            |
+| Model   | Backend | Decode    | Clip  | Frames | Wall   | Run mean | Run p95 | Long tasks   |
+| ------- | ------- | --------- | ----- | ------ | ------ | -------- | ------- | ------------ |
+| yolox_s | webgpu  | webcodecs | 8.0 s | 80     | 2.5 s  | 24 ms    | 21 ms   | 0 (max 0 ms) |
+| yolox_s | webgpu  | webcodecs | 8.0 s | 80     | 2.2 s  | 21 ms    | 21 ms   | 0 (max 0 ms) |
+| yolox_s | webgpu  | webcodecs | 8.0 s | 80     | 2.1 s  | 20 ms    | 21 ms   | 0 (max 0 ms) |
+| yolox_s | webgpu  | webcodecs | 8.0 s | 80     | 2.1 s  | 20 ms    | 20 ms   | 0 (max 0 ms) |
+| yolox_s | wasm    | webcodecs | 8.0 s | 80     | 46.1 s | 569 ms   | 601 ms  | 0 (max 0 ms) |
 
-Machine, browser and clip go under the table.
+- **Machine:** the owner's laptop, Apple M3 Pro (12 CPU cores, 18 GPU cores), 18 GB, macOS 26.6. That is above mid-range. A mid-range laptop has not been measured; the WebGPU run has about 6× headroom under the gate.
+- **Browser:** the Claude desktop app's built-in Chromium 156 pane, WebGPU on Metal 3. `crossOriginIsolated` is false on the dev server, so WASM ran single-threaded. With threads it would be faster.
+- **Clips:** the first 8 s of two Wide clips from a real Hudl export (1920×1080, 30 fps, H.264), cut with `ffmpeg -c copy`. Rows 1–3 are one clip (23 players found per frame), row 4 the other (19 per frame). Row 3 ran after deleting the `vision-models-v1` cache: the model loaded in 0.5 s from the local dev server, so the cold run is no slower. Over a real network the 36 MB download comes first.
+- **Long tasks:** the observer was checked in the same pane. A 150 ms busy loop is reported as one 150 ms long task. During detection it reported none.
+- The film is a real team's and is not in the repo.
