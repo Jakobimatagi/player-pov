@@ -17,12 +17,18 @@ import {
   teachSteps,
 } from './teach'
 import { conceptById, ROUTES } from './plays'
-import { frameAt, playEnd, resultSpot } from './replay'
+import { decidedAt, frameAt, playEnd, resultSpot } from './replay'
+import { buzz, play, useFx, useReducedMotion } from './fx'
+import { Cadence, Confetti, FxToggles, ResultStamp } from './motion'
+import { soundFor, stampFor } from './stamp'
+import { PocketView } from './PocketView'
 import type { SnapStats } from './results'
 import { cx } from './cx'
 import { Card, Chip, KeyCap, PillButton } from './ui'
 
 type Phase = 'presnap' | 'live' | 'flight' | 'graded' | 'replay'
+
+const sound = play
 
 /** Words for the guided snaps, by phase. Missing phases fall back to the usual tips. */
 export type CoachTips = Partial<Record<'presnap' | 'live' | 'graded', string>>
@@ -61,6 +67,12 @@ export function SnapRound({
   const snap = useMemo(() => lineSnap(spec), [spec])
   const odds = useMemo(() => coverageOdds(lookOf(spec)), [spec])
   const clock = useRef({ start: 0, t: 0 })
+  const fx = useFx()
+  const still = useReducedMotion()
+  const [cadence, setCadence] = useState<'Set' | 'Hut' | null>(null)
+  const timers = useRef<number[]>([])
+  // The result sound and buzz fire once, when the ball arrives (or the quarterback goes down).
+  const heard = useRef(false)
   // Set by the first decision, so a quick second tap in the same frame can't throw again.
   const decided = useRef(false)
   const concept = conceptById(spec.conceptId)
@@ -78,19 +90,47 @@ export function SnapRound({
       decided.current = true
       const made: SnapChoice = { play }
       setChoice(made)
-      setGrade(gradeSnap(snap, made))
+      const graded = gradeSnap(snap, made)
+      setGrade(graded)
+      heard.current = false
+      if (play.kind === 'sack') {
+        heard.current = true
+        sound('sack')
+        buzz([60, 40, 90])
+      } else sound('throw')
       // A throw or a throwaway plays out on the field; a sack is already over.
       setPhase(play.kind === 'sack' ? 'graded' : 'flight')
     },
     [snap],
   )
 
+  useEffect(() => () => timers.current.forEach((id) => window.clearTimeout(id)), [])
+
+  // "Set", then "Hut!", then the ball moves: a beat to settle before the clock starts.
   const startSnap = useCallback(() => {
-    if (phase !== 'presnap') return
-    clock.current = { start: performance.now(), t: 0 }
-    setT(0)
-    setPhase('live')
-  }, [phase])
+    if (phase !== 'presnap' || cadence != null) return
+    const go = () => {
+      clock.current = { start: performance.now(), t: 0 }
+      setT(0)
+      setPhase('live')
+      buzz(25)
+    }
+    if (still) {
+      sound('hut')
+      go()
+      return
+    }
+    setCadence('Set')
+    sound('set')
+    timers.current.push(
+      window.setTimeout(() => {
+        setCadence('Hut')
+        sound('hut')
+        go()
+      }, 420),
+      window.setTimeout(() => setCadence(null), 900),
+    )
+  }, [phase, cadence, still])
 
   // The one decision. Any of these ends the snap, so a second tap does nothing.
   const throwAt = useCallback(
@@ -113,6 +153,7 @@ export function SnapRound({
   const replay = useCallback(() => {
     if (phase !== 'graded') return
     setTeach(null)
+    heard.current = false
     clock.current = { start: performance.now(), t: 0 }
     setT(0)
     setPhase('replay')
@@ -223,6 +264,45 @@ export function SnapRound({
   }
   const sacked = grade?.outcome.result === 'sack' && shown >= snap.pressureT
 
+  // The moment the play was decided: the catch, the pick, the ball hitting the turf.
+  const decideT = grade == null ? null : decidedAt(snap, grade)
+  const stamp = grade == null ? null : stampFor(grade)
+  useEffect(() => {
+    if (!moving || grade == null || decideT == null || heard.current || shown < decideT) return
+    heard.current = true
+    sound(soundFor(grade))
+    const out = grade.outcome.result
+    if (out === 'complete') buzz(grade.td ? [30, 40, 30, 40, 80] : 30)
+    else if (out === 'pick') buzz([80, 50, 80])
+  }, [moving, grade, decideT, shown])
+  const burst =
+    moving && decideT != null && stamp != null && stamp.tone !== 'neutral' && shown >= decideT
+      ? { at: resultSpot(snap, grade as Grade), tone: stamp.tone, age: shown - decideT }
+      : null
+  // A short tail behind the ball while it is in the air.
+  const trail: { at: Pt; h: number }[] = []
+  if (moving && grade != null && ball != null && ball.h > 0.4) {
+    for (let k = 1; k <= 5; k++) {
+      const back = frameAt(snap, grade, Math.max(0, shown - k * 0.03)).ball
+      if (back != null) trail.push(back)
+    }
+  }
+  const pocket = fx.view === 'pocket' && phase !== 'graded'
+  const pressure = phase === 'live' ? 1 - shown / snap.pressureT : null
+  const bigPlay = grade != null && (grade.td || grade.total >= 200)
+  const shake =
+    phase === 'graded' && (grade?.outcome.result === 'pick' || grade?.outcome.result === 'sack')
+  const cam =
+    still || pocket
+      ? 'flat'
+      : phase === 'presnap'
+        ? 'presnap'
+        : phase === 'live'
+          ? 'live'
+          : moving
+            ? 'flight'
+            : 'flat'
+
   const arcs: Arc[] = []
   const callouts: Callout[] = []
   if (phase === 'graded' && grade != null) {
@@ -278,36 +358,84 @@ export function SnapRound({
   return (
     <div className="mx-auto grid w-full max-w-6xl gap-4 px-3 py-3 lg:grid-cols-[minmax(0,1fr)_22rem]">
       <div className="flex min-w-0 flex-col gap-3">
-        <div className="relative overflow-hidden rounded-2xl border bg-turf">
-          <Field
-            snap={snap}
-            t={shown}
-            showRoutes={phase === 'presnap' || step?.routes === true}
-            pills={phase === 'presnap'}
-            numbers={phase === 'live'}
-            breakRings={phase === 'live' || moving || step?.routes === true}
-            pressure={phase === 'live' ? 1 - shown / snap.pressureT : null}
-            onTarget={phase === 'live' ? throwAt : undefined}
-            selected={null}
-            ball={ball}
-            defenderPos={frame?.defense}
-            offensePos={frame?.offense}
-            qbDown={frame?.qbDown ?? sacked}
-            zones={phase === 'graded' && (step == null || step.zones)}
-            manLines={phase === 'graded' && step?.zones === true}
-            deepRings={step?.deep === true}
-            arcs={arcs}
-            callouts={callouts}
-            separation={
-              phase === 'graded' && step == null && grade?.type != null
-                ? (i) => separation(snap, i, release)
-                : undefined
-            }
-            highlight={step?.highlight ?? []}
-            helmet={helmet}
-            onSnap={phase === 'presnap' ? startSnap : undefined}
-            className="max-h-[60dvh]"
-          />
+        <div
+          key={shake ? 'shake' : 'still'}
+          className={cx(
+            'relative overflow-hidden rounded-2xl border',
+            pocket ? 'bg-background' : 'bg-turf',
+            shake && 'dr-shake',
+          )}
+        >
+          {pocket ? (
+            <PocketView
+              snap={snap}
+              t={shown}
+              showRoutes={phase === 'presnap'}
+              numbers={phase === 'live'}
+              breakRings={phase === 'live' || moving}
+              pressure={pressure}
+              onTarget={phase === 'live' ? throwAt : undefined}
+              ball={ball}
+              trail={trail}
+              burst={burst}
+              defenderPos={frame?.defense}
+              offensePos={frame?.offense}
+              qbDown={frame?.qbDown ?? sacked}
+              linemen={fx.linemen}
+              moving={phase === 'live' || moving}
+              follow={moving ? (flight?.to ?? null) : null}
+              className="max-h-[60dvh]"
+            />
+          ) : (
+            <div className="dr-camera" data-cam={cam}>
+              <Field
+                snap={snap}
+                t={shown}
+                showRoutes={phase === 'presnap' || step?.routes === true}
+                pills={phase === 'presnap'}
+                numbers={phase === 'live'}
+                breakRings={phase === 'live' || moving || step?.routes === true}
+                pressure={phase === 'live' ? 1 - shown / snap.pressureT : null}
+                onTarget={phase === 'live' ? throwAt : undefined}
+                selected={null}
+                ball={ball}
+                defenderPos={frame?.defense}
+                offensePos={frame?.offense}
+                qbDown={frame?.qbDown ?? sacked}
+                zones={phase === 'graded' && (step == null || step.zones)}
+                manLines={phase === 'graded' && step?.zones === true}
+                deepRings={step?.deep === true}
+                arcs={arcs}
+                callouts={callouts}
+                separation={
+                  phase === 'graded' && step == null && grade?.type != null
+                    ? (i) => separation(snap, i, release)
+                    : undefined
+                }
+                highlight={step?.highlight ?? []}
+                helmet={helmet}
+                onSnap={phase === 'presnap' && cadence == null ? startSnap : undefined}
+                trail={trail}
+                burst={burst}
+                linemen={fx.linemen}
+                className="max-h-[60dvh]"
+              />
+            </div>
+          )}
+          {pressure != null && pressure < 0.4 && (
+            <div
+              className="dr-pressure pointer-events-none absolute inset-0"
+              style={{ opacity: Math.min(1, (0.4 - pressure) / 0.3) }}
+            />
+          )}
+          <Cadence word={cadence} />
+          {pocket && phase === 'presnap' && cadence == null && (
+            <div className="absolute inset-x-0 bottom-3 flex justify-center">
+              <PillButton ring onClick={startSnap} keyHint="Space">
+                Snap it
+              </PillButton>
+            </div>
+          )}
           <div className="pointer-events-none absolute inset-x-2 top-2 flex flex-wrap items-start justify-between gap-2">
             <div className="flex flex-wrap gap-1">
               <Chip>
@@ -322,23 +450,21 @@ export function SnapRound({
               {look.text}
             </Chip>
           </div>
-          {phase === 'graded' && grade != null && step == null && (
-            <div className="pointer-events-none absolute inset-x-0 bottom-3 flex justify-center">
-              <span
-                className={cx(
-                  'rounded-full px-4 py-1.5 font-display text-2xl font-black tracking-tight shadow-lg',
-                  grade.outcome.result === 'pick'
-                    ? 'bg-destructive text-background'
-                    : grade.total >= 200
-                      ? 'bg-gold text-background'
-                      : 'bg-background/90 text-foreground',
-                )}
-              >
-                {grade.total > 0 ? `+${grade.total}` : grade.total}
-              </span>
-            </div>
+          {phase === 'graded' && grade != null && step == null && stamp != null && (
+            <>
+              <ResultStamp
+                key={`${spec.conceptId}-${index}`}
+                text={stamp.text}
+                tone={stamp.tone}
+                big={stamp.big}
+                points={grade.total}
+              />
+              {bigPlay && !still && <Confetti />}
+            </>
           )}
         </div>
+
+        <FxToggles className="justify-end" />
 
         {step != null && teach != null ? (
           <TeachTape
