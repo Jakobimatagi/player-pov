@@ -22,6 +22,7 @@ import { buzz, play, useFx, useReducedMotion } from './fx'
 import { Cadence, Confetti, FxToggles, ResultStamp } from './motion'
 import { soundFor, stampFor } from './stamp'
 import { PocketView } from './PocketView'
+import { eyesFocus, eyesOn, scanPlan } from './scan'
 import type { SnapStats } from './results'
 import { cx } from './cx'
 import { Card, Chip, KeyCap, PillButton } from './ui'
@@ -79,6 +80,9 @@ export function SnapRound({
   const rb = snap.offense.findIndex((r) => r.slot === 'RB')
   const canCheckdown = rb >= 0 && snap.eligible.includes(rb)
   const receivers = useMemo(() => snap.eligible.filter((i) => i !== rb), [snap, rb])
+  // In the pocket the eyes move through the reads on their own; a tap throws where they are.
+  const plan = useMemo(() => scanPlan(snap), [snap])
+  const scan = fx.view === 'pocket'
 
   const flight = grade?.outcome.flight ?? null
   const release = grade?.at ?? snap.pressureT
@@ -140,6 +144,12 @@ export function SnapRound({
     },
     [phase, snap, finish],
   )
+
+  const throwEyes = useCallback(() => {
+    if (phase !== 'live') return
+    const i = eyesOn(plan, clock.current.t)
+    if (i != null) throwAt(i)
+  }, [phase, plan, throwAt])
 
   const checkdown = useCallback(() => {
     if (canCheckdown) throwAt(rb)
@@ -209,7 +219,10 @@ export function SnapRound({
           startSnap()
         }
       } else if (phase === 'live') {
-        if (/^[1-4]$/.test(key)) {
+        if (scan && key === ' ') {
+          event.preventDefault()
+          throwEyes()
+        } else if (!scan && /^[1-4]$/.test(key)) {
           const i = receivers[Number(key) - 1]
           if (i != null) throwAt(i)
         } else if (key === 'c') checkdown()
@@ -239,6 +252,8 @@ export function SnapRound({
     steps.length,
     startSnap,
     throwAt,
+    throwEyes,
+    scan,
     checkdown,
     throwAway,
     next,
@@ -287,7 +302,19 @@ export function SnapRound({
       if (back != null) trail.push(back)
     }
   }
-  const pocket = fx.view === 'pocket' && phase !== 'graded'
+  const pocket = scan && phase !== 'graded'
+  // Where the quarterback looks: through the reads, then after the ball once it is out.
+  let gaze: Pt | null = null
+  let eyes: number | null = null
+  if (pocket && phase !== 'presnap') {
+    const until = moving ? Math.min(shown, release) : shown
+    gaze = eyesFocus(snap, plan, until)
+    if (phase === 'live') eyes = eyesOn(plan, shown)
+    if (moving && flight != null && shown > release && gaze != null) {
+      const u = Math.min(1, (shown - release) / 0.25)
+      gaze = { x: gaze.x + (flight.to.x - gaze.x) * u, d: gaze.d + (flight.to.d - gaze.d) * u }
+    }
+  }
   const pressure = phase === 'live' ? 1 - shown / snap.pressureT : null
   const bigPlay = grade != null && (grade.td || grade.total >= 200)
   const shake =
@@ -347,7 +374,9 @@ export function SnapRound({
             : 'Check the sticks and the odds, then snap it.'))
         : phase === 'live'
           ? (tips?.live ??
-            'Receivers come open as they hit the ring at their break. Tap one, or press his number, and the ball is out.')
+            (scan
+              ? 'Your eyes move through the reads on their own. Tap the field the moment the man you are looking at is open.'
+              : 'Receivers come open as they hit the ring at their break. Tap one, or press his number, and the ball is out.'))
           : phase === 'graded'
             ? (tips?.graded ?? null)
             : null
@@ -371,10 +400,11 @@ export function SnapRound({
               snap={snap}
               t={shown}
               showRoutes={phase === 'presnap'}
-              numbers={phase === 'live'}
               breakRings={phase === 'live' || moving}
               pressure={pressure}
-              onTarget={phase === 'live' ? throwAt : undefined}
+              onTap={phase === 'live' ? throwEyes : undefined}
+              eyes={eyes}
+              look={gaze}
               ball={ball}
               trail={trail}
               burst={burst}
@@ -383,7 +413,6 @@ export function SnapRound({
               qbDown={frame?.qbDown ?? sacked}
               linemen={fx.linemen}
               moving={phase === 'live' || moving}
-              follow={moving ? (flight?.to ?? null) : null}
               className="max-h-[60dvh]"
             />
           ) : (
@@ -488,9 +517,15 @@ export function SnapRound({
 
         {phase === 'live' && (
           <div className="flex flex-col gap-2">
-            <p className="text-sm text-muted-foreground">One throw. Tap your man.</p>
+            <p className="text-sm text-muted-foreground">
+              {scan
+                ? 'One throw. Tap the field to throw where your eyes are.'
+                : 'One throw. Tap your man.'}
+            </p>
             {/* On a phone the field is where you tap, so these sit under the other two. */}
-            <div className="order-last flex flex-wrap gap-1.5 sm:order-none">
+            <div
+              className={cx('order-last flex flex-wrap gap-1.5 sm:order-none', scan && 'hidden')}
+            >
               {receivers.map((i, n) => {
                 const runner = snap.offense[i]
                 if (runner == null) return null
@@ -586,7 +621,7 @@ export function SnapRound({
                 </p>
               </div>
             </Card>
-            <KeysCard active={keyGroup} canCheckdown={canCheckdown} />
+            <KeysCard active={keyGroup} canCheckdown={canCheckdown} scan={scan} />
           </>
         )}
       </aside>
@@ -646,13 +681,27 @@ const KEYS: Record<KeyGroup, readonly (readonly [string, string])[]> = {
   ],
 }
 
+const SCAN_KEYS: readonly (readonly [string, string])[] = [
+  ['Space', 'Throw where your eyes are'],
+  ['C', 'Check it down'],
+  ['A', 'Throw it away'],
+]
+
 const KEY_TITLES: readonly (readonly [KeyGroup, string])[] = [
   ['before', 'Before the snap'],
   ['during', 'During the play'],
   ['after', 'After the whistle'],
 ]
 
-function KeysCard({ active, canCheckdown }: { active: KeyGroup; canCheckdown: boolean }) {
+function KeysCard({
+  active,
+  canCheckdown,
+  scan,
+}: {
+  active: KeyGroup
+  canCheckdown: boolean
+  scan: boolean
+}) {
   return (
     <Card className="hidden flex-col gap-3 md:flex">
       <h2 className="text-sm font-bold">Your keys</h2>
@@ -666,7 +715,7 @@ function KeysCard({ active, canCheckdown }: { active: KeyGroup; canCheckdown: bo
         >
           <p className="text-xs font-bold tracking-wide text-muted-foreground uppercase">{title}</p>
           <ul className="mt-1 flex flex-col gap-1 text-sm">
-            {KEYS[id].map(([k, say]) =>
+            {(id === 'during' && scan ? SCAN_KEYS : KEYS[id]).map(([k, say]) =>
               k === 'C' && !canCheckdown ? null : (
                 <li key={k} className="flex items-center justify-between gap-2">
                   <span>{say}</span>

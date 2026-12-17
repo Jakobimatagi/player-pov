@@ -2,6 +2,7 @@ import { type ReactNode, useMemo } from 'react'
 import { toGoalOf } from './daily'
 import { defenderAt, endLineOf, linemenAt, offenseAt, qbAt, type Snap } from './engine'
 import { shownWithoutLine } from './linemen'
+import { breakTime } from './scan'
 import { FIELD_W, type Pt } from './field'
 import type { Runner } from './plays'
 import { cx } from './cx'
@@ -29,6 +30,8 @@ const NEAR = 1.5
 interface Cam {
   x: number
   d: number
+  /** Where the camera looks, in radians from straight downfield (positive is to the right). */
+  yaw: number
 }
 
 interface Proj {
@@ -39,16 +42,63 @@ interface Proj {
   z: number
 }
 
-function project(cam: Cam, p: Pt, h = 0): Proj | null {
-  const z = p.d - cam.d
-  if (z < NEAR) return null
-  return {
-    x: W / 2 + (FX * (p.x - cam.x)) / z,
-    y: HORIZON + (FY * (CAM_H - h)) / z,
-    s: FY / z,
-    z,
-  }
+/** A spot on the field in camera space: across (right is positive) and ahead. */
+function toCam(cam: Cam, p: Pt): { u: number; z: number } {
+  const dx = p.x - cam.x
+  const dz = p.d - cam.d
+  const c = Math.cos(cam.yaw)
+  const n = Math.sin(cam.yaw)
+  return { u: dx * c - dz * n, z: dx * n + dz * c }
 }
+
+function onScreen(u: number, z: number, h: number): Proj {
+  return { x: W / 2 + (FX * u) / z, y: HORIZON + (FY * (CAM_H - h)) / z, s: FY / z, z }
+}
+
+function project(cam: Cam, p: Pt, h = 0): Proj | null {
+  const { u, z } = toCam(cam, p)
+  return z < NEAR ? null : onScreen(u, z, h)
+}
+
+/** A line on the turf, cut where it passes behind the camera. */
+function segment(cam: Cam, a: Pt, b: Pt): { a: Proj; b: Proj } | null {
+  let p = toCam(cam, a)
+  let q = toCam(cam, b)
+  if (p.z < NEAR && q.z < NEAR) return null
+  if (p.z < NEAR || q.z < NEAR) {
+    const k = (NEAR - p.z) / (q.z - p.z)
+    const cut = { u: p.u + (q.u - p.u) * k, z: NEAR }
+    if (p.z < NEAR) p = cut
+    else q = cut
+  }
+  return { a: onScreen(p.u, p.z, 0), b: onScreen(q.u, q.z, 0) }
+}
+
+/** A patch of turf as screen points, cut where it passes behind the camera. */
+function patch(cam: Cam, corners: readonly Pt[]): string | null {
+  const pts = corners.map((c) => toCam(cam, c))
+  const out: { u: number; z: number }[] = []
+  pts.forEach((p, i) => {
+    const q = pts[(i + 1) % pts.length] as { u: number; z: number }
+    if (p.z >= NEAR) out.push(p)
+    if (p.z >= NEAR !== q.z >= NEAR) {
+      const k = (NEAR - p.z) / (q.z - p.z)
+      out.push({ u: p.u + (q.u - p.u) * k, z: NEAR })
+    }
+  })
+  if (out.length < 3) return null
+  return out
+    .map((p) => onScreen(p.u, p.z, 0))
+    .map((p) => `${p.x},${p.y}`)
+    .join(' ')
+}
+
+/**
+ * How far the head turns toward the read, and the most it turns either way. The view is wide,
+ * so a part turn keeps the read in view without spinning the whole field.
+ */
+const TURN_SHARE = 0.55
+const MAX_YAW = 0.6
 
 export interface PocketViewProps {
   snap: Snap
@@ -67,8 +117,12 @@ export interface PocketViewProps {
   linemen?: boolean
   /** Bob the players' legs: the play is running. */
   moving?: boolean
-  /** Where the camera drifts toward while the ball is in the air. */
-  follow?: Pt | null
+  /** Where the quarterback is looking: the camera turns with his eyes. Null is straight ahead. */
+  look?: Pt | null
+  /** The receiver his eyes are on, marked on the field. */
+  eyes?: number | null
+  /** A tap anywhere on the field. */
+  onTap?: () => void
   className?: string
   children?: ReactNode
 }
@@ -107,12 +161,8 @@ interface Body {
   down?: boolean
   phase: number
   faint?: boolean
-}
-
-function breakTime(runner: Runner): number | null {
-  if (runner.points.length < 2) return null
-  const first = runner.points[0] as Pt
-  return 0.12 + Math.hypot(first.x - runner.start.x, first.d - runner.start.d) / runner.speed
+  /** The quarterback's eyes are on him. */
+  eyes?: boolean
 }
 
 /** Crowd specks in the stands, fixed so they don't flicker. */
@@ -138,42 +188,48 @@ export function PocketView({
   qbDown = false,
   linemen = true,
   moving = false,
-  follow = null,
+  look = null,
+  eyes = null,
+  onTap,
   className,
   children,
 }: PocketViewProps) {
   const spec = snap.spec
   const qb = qbAt(t)
-  // The camera rides with the quarterback's drop, and leans toward a thrown ball.
+  // The camera rides over the quarterback's shoulder and turns with his eyes.
   const cam: Cam = useMemo(() => {
-    const base = { x: qb.x + CAM_SIDE, d: qb.d - CAM_BACK }
-    if (follow == null) return base
-    const lean = Math.min(1, Math.max(0, (follow.d - qb.d) / 30))
+    const raw = look == null ? 0 : Math.atan2(look.x - qb.x, Math.max(1, look.d - qb.d))
+    const yaw = Math.max(-MAX_YAW, Math.min(MAX_YAW, raw * TURN_SHARE))
+    const c = Math.cos(yaw)
+    const n = Math.sin(yaw)
     return {
-      x: base.x + (follow.x - base.x) * 0.35 * lean,
-      d: base.d + Math.max(0, follow.d - qb.d) * 0.3 * lean,
+      x: qb.x - n * CAM_BACK + c * CAM_SIDE,
+      d: qb.d - c * CAM_BACK - n * CAM_SIDE,
+      yaw,
     }
-  }, [qb.x, qb.d, follow])
+  }, [qb.x, qb.d, look])
 
   const toGoal = toGoalOf(spec)
   const endLine = endLineOf(spec) ?? toGoal + 10
-  const far = Math.min(endLine, cam.d + 70)
-  const near = cam.d + NEAR + 0.5
+  const far = Math.min(endLine, qb.d + 75)
+  const near = qb.d - CAM_BACK - 10
 
   const ground = (x: number, d: number) => project(cam, { x, d })
-  const quad = (d0: number, d1: number, x0 = 0, x1 = FIELD_W): string | null => {
-    const a = ground(x0, d0)
-    const b = ground(x1, d0)
-    const c = ground(x1, d1)
-    const e = ground(x0, d1)
-    if (a == null || b == null || c == null || e == null) return null
-    return `${a.x},${a.y} ${b.x},${b.y} ${c.x},${c.y} ${e.x},${e.y}`
-  }
+  const quad = (d0: number, d1: number, x0 = 0, x1 = FIELD_W): string | null =>
+    patch(cam, [
+      { x: x0, d: d0 },
+      { x: x1, d: d0 },
+      { x: x1, d: d1 },
+      { x: x0, d: d1 },
+    ])
   const hline = (d: number) => {
-    const a = ground(0, d)
-    const b = ground(FIELD_W, d)
-    return a == null || b == null ? null : { x1: a.x, x2: b.x, y: a.y, s: a.s }
+    const l = segment(cam, { x: 0, d }, { x: FIELD_W, d })
+    return l == null
+      ? null
+      : { x1: l.a.x, y1: l.a.y, x2: l.b.x, y2: l.b.y, s: Math.max(l.a.s, l.b.s) }
   }
+  // The stands pan as the head turns.
+  const pan = (cam.yaw * FX * 1.6) % W
 
   // Turf, mowing stripes and the end zone.
   const stripes: string[] = []
@@ -185,7 +241,6 @@ export function PocketView({
   }
   const lines: { d: number; n: number | null }[] = []
   for (let d = start; d <= far; d += 5) {
-    if (d < near) continue
     const fromGoal = toGoal - d
     if (fromGoal <= 0 || fromGoal >= 100) continue
     lines.push({ d, n: fromGoal % 10 === 0 ? Math.min(fromGoal, 100 - fromGoal) : null })
@@ -217,6 +272,7 @@ export function PocketView({
       letter: runner.slot === 'RB' ? 'R' : runner.slot,
       badge: numbers && n >= 0 ? (runner.slot === 'RB' ? 'C' : String(n + 1)) : undefined,
       target: n >= 0 ? i : undefined,
+      eyes: eyes === i,
       phase: i * 2,
     })
   })
@@ -266,19 +322,22 @@ export function PocketView({
         {CROWD.map((c, i) => (
           <circle
             key={i}
-            cx={c.x}
+            cx={(((c.x - pan) % W) + W) % W}
             cy={c.y}
             r={c.r}
             className={i % 5 === 0 ? 'fill-primary' : 'fill-muted-foreground'}
             fillOpacity={0.35}
           />
         ))}
-        {[12, 36, 64, 88].map((x) => (
-          <g key={x}>
-            <rect x={x - 3} y={1} width={6} height={1.6} rx={0.4} className="fill-chalk" />
-            <circle cx={x} cy={1.8} r={5} className="fill-chalk" fillOpacity={0.06} />
-          </g>
-        ))}
+        {[12, 36, 64, 88].map((x0) => {
+          const x = (((x0 - pan) % W) + W) % W
+          return (
+            <g key={x0}>
+              <rect x={x - 3} y={1} width={6} height={1.6} rx={0.4} className="fill-chalk" />
+              <circle cx={x} cy={1.8} r={5} className="fill-chalk" fillOpacity={0.06} />
+            </g>
+          )
+        })}
 
         <rect x={0} y={HORIZON} width={W} height={H - HORIZON} className="fill-turf" />
         {stripes.map((pts, i) => (
@@ -288,15 +347,14 @@ export function PocketView({
 
         {/* Sidelines. */}
         {[0, FIELD_W].map((x) => {
-          const a = ground(x, near)
-          const b = ground(x, far)
-          return a == null || b == null ? null : (
+          const l = segment(cam, { x, d: near }, { x, d: far })
+          return l == null ? null : (
             <line
               key={x}
-              x1={a.x}
-              y1={a.y}
-              x2={b.x}
-              y2={b.y}
+              x1={l.a.x}
+              y1={l.a.y}
+              x2={l.b.x}
+              y2={l.b.y}
               className="stroke-chalk"
               strokeWidth={0.5}
             />
@@ -312,11 +370,11 @@ export function PocketView({
               <line
                 x1={l.x1}
                 x2={l.x2}
-                y1={l.y}
-                y2={l.y}
+                y1={l.y1}
+                y2={l.y2}
                 className="stroke-chalk"
                 strokeOpacity={0.45}
-                strokeWidth={Math.max(0.08, 0.12 * l.s)}
+                strokeWidth={Math.min(0.6, Math.max(0.08, 0.06 * l.s))}
               />
               {n != null &&
                 left != null &&
@@ -343,30 +401,30 @@ export function PocketView({
           <line
             x1={goal.x1}
             x2={goal.x2}
-            y1={goal.y}
-            y2={goal.y}
+            y1={goal.y1}
+            y2={goal.y2}
             className="stroke-chalk"
-            strokeWidth={Math.max(0.2, 0.3 * goal.s)}
+            strokeWidth={Math.min(0.9, Math.max(0.2, 0.15 * goal.s))}
           />
         )}
         {scrimmage != null && (
           <line
             x1={scrimmage.x1}
             x2={scrimmage.x2}
-            y1={scrimmage.y}
-            y2={scrimmage.y}
+            y1={scrimmage.y1}
+            y2={scrimmage.y2}
             className="stroke-info"
-            strokeWidth={Math.max(0.2, 0.25 * scrimmage.s)}
+            strokeWidth={Math.min(0.9, Math.max(0.2, 0.125 * scrimmage.s))}
           />
         )}
         {sticks != null && (
           <line
             x1={sticks.x1}
             x2={sticks.x2}
-            y1={sticks.y}
-            y2={sticks.y}
+            y1={sticks.y1}
+            y2={sticks.y2}
             className="stroke-gold"
-            strokeWidth={Math.max(0.2, 0.25 * sticks.s)}
+            strokeWidth={Math.min(0.9, Math.max(0.2, 0.125 * sticks.s))}
           />
         )}
 
@@ -467,10 +525,11 @@ export function PocketView({
         {snap.offense.map((runner, i) => {
           const n = snap.eligible.indexOf(i)
           if (n < 0) return null
-          const at = project(cam, offensePos?.(i) ?? offenseAt(snap, i, t))
-          if (at == null || (at.x > 2 && at.x < W - 2)) return null
-          const left = at.x <= 2
-          const y = Math.min(H - 4, Math.max(HORIZON + 2, at.y - 1.5 * at.s))
+          const spot = toCam(cam, offensePos?.(i) ?? offenseAt(snap, i, t))
+          const at = spot.z >= NEAR ? onScreen(spot.u, spot.z, 0) : null
+          if (at != null && at.x > 2 && at.x < W - 2) return null
+          const left = at == null ? spot.u < 0 : at.x <= 2
+          const y = at == null ? H * 0.6 : Math.min(H - 4, Math.max(HORIZON + 2, at.y - 1.5 * at.s))
           return (
             <g
               key={`edge${i}`}
@@ -500,6 +559,17 @@ export function PocketView({
             </g>
           )
         })}
+        {onTap != null && (
+          <rect
+            x={0}
+            y={0}
+            width={W}
+            height={H}
+            fill="transparent"
+            className="cursor-pointer"
+            onPointerDown={onTap}
+          />
+        )}
       </svg>
       {children}
     </div>
@@ -550,8 +620,27 @@ function Figure({
   const w = 0.75 * s * bigger
   const stride = moving ? Math.sin(t * 13 + body.phase) * 0.12 * s : 0
   const hit = body.target
+  const top = y - 1.85 * s - 0.27 * s * bigger
   return (
     <g opacity={body.faint === true ? 0.55 : 1}>
+      {body.eyes === true && (
+        <g className="pointer-events-none">
+          <ellipse
+            cx={x}
+            cy={y}
+            rx={1.1 * s}
+            ry={0.32 * s}
+            fill="none"
+            className="stroke-gold"
+            strokeWidth={Math.max(0.3, 0.08 * s)}
+          />
+          <path
+            d={`M${x - Math.max(1, 0.35 * s)},${top - Math.max(2.4, 0.9 * s)} L${x + Math.max(1, 0.35 * s)},${top - Math.max(2.4, 0.9 * s)} L${x},${top - Math.max(1, 0.35 * s)} Z`}
+            className="fill-gold stroke-shadow"
+            strokeWidth={0.15}
+          />
+        </g>
+      )}
       <ellipse
         cx={x}
         cy={y}
