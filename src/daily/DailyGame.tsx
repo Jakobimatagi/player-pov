@@ -60,6 +60,9 @@ import {
 } from './results'
 import { type CoachTips, SnapRound } from './SnapRound'
 import { cx } from './cx'
+import { useCountUp } from './countUp'
+import { play } from './fx'
+import { Confetti, FxToggles } from './motion'
 import { Card, Chip, Emblem, Helmet, KeyCap, PillButton, ResultDots } from './ui'
 
 type View =
@@ -465,6 +468,7 @@ function Landing({
         <PillButton variant="outline" onClick={onHowTo} keyHint="?">
           How to play
         </PillButton>
+        <FxToggles className="justify-center" />
         {newHere && (
           <PillButton variant="gold" onClick={onGuided}>
             New here? Take five guided snaps
@@ -567,6 +571,13 @@ function Final({
   const line = dayLine(grades)
   const sum = summarize(grades)
   const medal = medalFor(sum.rating)
+  // The rating counts up when the day's card opens, with a cheer for a medal.
+  const rating = useCountUp(sum.rating, 1100, 200, true)
+  useEffect(() => {
+    if (medal == null) return
+    const id = window.setTimeout(() => play('medal'), 1300)
+    return () => window.clearTimeout(id)
+  }, [medal])
   const text = shareTextV2(day, grades)
   const countdown = useCountdown()
   const top = topPercent(stats, sum.points)
@@ -592,17 +603,18 @@ function Final({
     <div className="mx-auto flex w-full max-w-3xl flex-col gap-4 px-4 py-6">
       <Card
         className={cx(
-          'flex flex-col items-center gap-3 text-center',
+          'relative flex flex-col items-center gap-3 overflow-hidden text-center',
           medal === 'gold' && 'border-gold',
         )}
       >
+        {medal === 'gold' && <Confetti count={48} />}
         <p className="text-sm font-semibold text-muted-foreground">
           Daily Read No. {dayNumber(day)}
           {late ? ', played late' : ''}
         </p>
-        <Emblem medal={medal} className="size-36">
+        <Emblem medal={medal} className="dr-pop size-36">
           <span className="font-display text-4xl font-black text-background tabular-nums">
-            {sum.rating.toFixed(1)}
+            {rating.toFixed(1)}
           </span>
         </Emblem>
         <p className="text-xs font-bold tracking-wide text-muted-foreground uppercase">
