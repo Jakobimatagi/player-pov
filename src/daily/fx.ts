@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from 'react'
+import type { Level } from './scan'
 
 /**
  * The Daily Read's feel: sounds, a buzz on phones, and the view settings. Every sound is
@@ -14,10 +15,13 @@ export interface FxSettings {
   view: View
   /** Draw the offensive and defensive lines. Off keeps only rushers who come free. */
   linemen: boolean
+  /** How fast the eyes move through the reads in the pocket view. */
+  level: Level
 }
 
 const KEY = 'daily-read-2d:fx'
-const DEFAULTS: FxSettings = { sound: true, view: 'board', linemen: true }
+const LEVEL_IDS: readonly Level[] = ['high-school', 'college', 'nfl']
+const DEFAULTS: FxSettings = { sound: true, view: 'board', linemen: true, level: 'college' }
 
 let settings: FxSettings = load()
 const listeners = new Set<() => void>()
@@ -25,7 +29,11 @@ const listeners = new Set<() => void>()
 function load(): FxSettings {
   try {
     const raw = globalThis.localStorage?.getItem(KEY)
-    if (raw != null) return { ...DEFAULTS, ...(JSON.parse(raw) as Partial<FxSettings>) }
+    if (raw != null) {
+      const saved = { ...DEFAULTS, ...(JSON.parse(raw) as Partial<FxSettings>) }
+      if (!LEVEL_IDS.includes(saved.level)) saved.level = DEFAULTS.level
+      return saved
+    }
   } catch {
     // fall through
   }

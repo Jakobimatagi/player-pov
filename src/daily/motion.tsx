@@ -2,6 +2,7 @@ import { type CSSProperties, useMemo } from 'react'
 import { cx } from './cx'
 import { play, setFx, useFx } from './fx'
 import { useCountUp } from './countUp'
+import { LEVELS } from './scan'
 import type { StampTone } from './stamp'
 
 /**
@@ -139,6 +140,27 @@ export function FxToggles({ className }: { className?: string }) {
           </button>
         ))}
       </div>
+      {fx.view === 'pocket' && (
+        <div role="group" aria-label="Level" className="flex rounded-full border bg-card p-0.5">
+          {LEVELS.map(({ id, label }) => (
+            <button
+              key={id}
+              type="button"
+              aria-pressed={fx.level === id}
+              onClick={() => {
+                setFx({ level: id })
+                play('tap')
+              }}
+              className={cx(
+                'h-7 rounded-full px-3 text-xs font-semibold focus-visible:focus-ring',
+                fx.level === id ? 'bg-primary text-primary-foreground' : 'hover:bg-accent',
+              )}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+      )}
       <button
         type="button"
         aria-pressed={fx.linemen}

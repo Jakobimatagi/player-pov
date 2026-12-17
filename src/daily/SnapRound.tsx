@@ -81,7 +81,7 @@ export function SnapRound({
   const canCheckdown = rb >= 0 && snap.eligible.includes(rb)
   const receivers = useMemo(() => snap.eligible.filter((i) => i !== rb), [snap, rb])
   // In the pocket the eyes move through the reads on their own; a tap throws where they are.
-  const plan = useMemo(() => scanPlan(snap), [snap])
+  const plan = useMemo(() => scanPlan(snap, fx.level), [snap, fx.level])
   const scan = fx.view === 'pocket'
 
   const flight = grade?.outcome.flight ?? null

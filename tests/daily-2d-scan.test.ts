@@ -36,3 +36,20 @@ describe('scan and tap: the eyes move through the reads', () => {
     }
   })
 })
+
+describe('scan levels', () => {
+  it('high school is slowest and NFL fastest', () => {
+    for (let s = 1; s <= 40; s++) {
+      const snap = lineSnap(practiceSnap(createRng(s)))
+      const hs = scanPlan(snap, 'high-school')
+      const col = scanPlan(snap, 'college')
+      const nfl = scanPlan(snap, 'nfl')
+      expect(hs.map((r) => r.target)).toEqual(col.map((r) => r.target))
+      expect(nfl.map((r) => r.target)).toEqual(col.map((r) => r.target))
+      hs.forEach((r, k) => {
+        expect(r.from).toBeGreaterThanOrEqual((col[k] as typeof r).from)
+        expect((col[k] as typeof r).from).toBeGreaterThanOrEqual((nfl[k] as typeof r).from)
+      })
+    }
+  })
+})

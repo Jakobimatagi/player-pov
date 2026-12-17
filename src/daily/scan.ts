@@ -22,12 +22,30 @@ export interface Read {
   from: number
 }
 
-/** The first look comes during the drop. */
-const FIRST_LOOK = 0.35
-/** The shortest time the eyes stay on one read. */
-const DWELL = 0.55
+/** How fast the eyes move, picked by the player. The rush is the same at every level. */
+export type Level = 'high-school' | 'college' | 'nfl'
+
+export const LEVELS: readonly { id: Level; label: string }[] = [
+  { id: 'high-school', label: 'High school' },
+  { id: 'college', label: 'College' },
+  { id: 'nfl', label: 'NFL' },
+]
+
+interface Pace {
+  /** The first look comes during the drop. */
+  firstLook: number
+  /** The shortest time the eyes stay on one read. */
+  dwell: number
+}
+
 /** The eyes get to a receiver a beat before he breaks, so the throw can be on time. */
 const LEAD = 0.45
+
+export const PACE: Record<Level, Pace> = {
+  'high-school': { firstLook: 0.45, dwell: 0.75 },
+  college: { firstLook: 0.35, dwell: 0.55 },
+  nfl: { firstLook: 0.3, dwell: 0.42 },
+}
 /** How long the head takes to turn from one read to the next. */
 export const TURN = 0.18
 
@@ -35,7 +53,8 @@ export const TURN = 0.18
  * The order the eyes go in: each receiver in the order he comes open at his break, then the
  * back as the checkdown when he is out on a route.
  */
-export function scanPlan(snap: Snap): Read[] {
+export function scanPlan(snap: Snap, level: Level = 'college'): Read[] {
+  const { firstLook, dwell } = PACE[level]
   const rb = snap.offense.findIndex((r) => r.slot === 'RB')
   const outs = snap.eligible
     .filter((i) => i !== rb)
@@ -44,12 +63,12 @@ export function scanPlan(snap: Snap): Read[] {
   const plan: Read[] = []
   let last = -Infinity
   for (const { i, at } of outs) {
-    const from = Math.max(FIRST_LOOK, last + DWELL, at - LEAD)
+    const from = Math.max(firstLook, last + dwell, at - LEAD)
     plan.push({ target: i, from })
     last = from
   }
   if (rb >= 0 && snap.eligible.includes(rb)) {
-    plan.push({ target: rb, from: Math.max(FIRST_LOOK, last + DWELL) })
+    plan.push({ target: rb, from: Math.max(firstLook, last + dwell) })
   }
   return plan
 }
