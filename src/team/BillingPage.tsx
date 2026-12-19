@@ -1,5 +1,5 @@
 import { useEffect, useState, useSyncExternalStore } from 'react'
-import { useLocation } from 'react-router'
+import { Link, useLocation } from 'react-router'
 import { CreditCard, ExternalLink } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
@@ -244,7 +244,12 @@ function BillingBody({
             </p>
           ) : billing.isHeadCoach ? (
             <p className="text-sm text-muted-foreground">
-              You pay on Stripe’s secure page. Plans renew yearly, and you can cancel any time.
+              You pay on Stripe’s secure page. Plans renew yearly, and you can cancel any time. By
+              upgrading, you agree to the{' '}
+              <Link to="/terms" className="underline hover:text-foreground">
+                Terms of Service
+              </Link>
+              .
             </p>
           ) : (
             <p className="text-sm text-muted-foreground">

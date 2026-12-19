@@ -83,6 +83,15 @@ export function UnlockCard({
       <div className="min-w-0 flex-1">
         <h2 className="font-semibold">{title}</h2>
         <p className="mt-1 text-sm text-muted-foreground">{call.text}</p>
+        {call.action.kind === 'buy' && (
+          <p className="mt-1 text-xs text-muted-foreground">
+            By buying, you agree to the{' '}
+            <Link to="/terms" className="underline hover:text-foreground">
+              Terms of Service
+            </Link>
+            .
+          </p>
+        )}
         {error != null && <p className="mt-2 text-sm text-destructive">{error}</p>}
       </div>
       {call.action.kind === 'sign-in' && (

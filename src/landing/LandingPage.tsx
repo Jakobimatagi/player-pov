@@ -388,9 +388,17 @@ export function LandingPage() {
           <span>
             © {new Date().getFullYear()} {BRAND.name}
           </span>
-          <a href="/login" className={`hover:text-foreground ${focusRing}`}>
-            Log in
-          </a>
+          <nav aria-label="Legal and account" className="flex flex-wrap items-center gap-4">
+            <a href="/terms" className={`hover:text-foreground ${focusRing}`}>
+              Terms
+            </a>
+            <a href="/privacy" className={`hover:text-foreground ${focusRing}`}>
+              Privacy
+            </a>
+            <a href="/login" className={`hover:text-foreground ${focusRing}`}>
+              Log in
+            </a>
+          </nav>
         </div>
       </footer>
     </div>
