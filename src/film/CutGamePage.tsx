@@ -1,8 +1,16 @@
-import { useCallback, useEffect, useRef, useState, type DragEvent } from 'react'
-import { Link } from 'react-router'
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type DragEvent,
+} from 'react'
+import { Link, useNavigate } from 'react-router'
 import {
   ArrowLeft,
   ClipboardCheck,
+  ClipboardPen,
   Download,
   FileJson,
   FileVideo,
@@ -25,6 +33,12 @@ import {
   type MotionSample,
 } from './findPlays'
 import { TrackClip } from './TrackClip'
+import { getAuthSnap, startAuth, subscribeAuth } from '../auth/session'
+import { supabase } from '../data/supabase'
+import { saveImport } from '../data/filmImport'
+import { EXAMPLE_GAME, rememberExport } from '../chart/exportSession'
+import type { ExportFile } from './exportFiles'
+import { readExport } from './hudlImport'
 import type { PlayResult } from './trackTest'
 
 /**
@@ -113,6 +127,14 @@ async function grab(video: HTMLVideoElement, t: number): Promise<string | null> 
 }
 
 export function CutGamePage() {
+  const snap = useSyncExternalStore(subscribeAuth, getAuthSnap, getAuthSnap)
+  const demo = supabase == null
+  const navigate = useNavigate()
+  const [opponent, setOpponent] = useState('')
+  const [adding, setAdding] = useState<{ done: number; total: number } | null>(null)
+  useEffect(() => {
+    startAuth()
+  }, [])
   const [file, setFile] = useState<File | null>(null)
   const [src, setSrc] = useState<string | null>(null)
   const [index, setIndex] = useState<VideoIndex | null>(null)
@@ -313,6 +335,59 @@ export function CutGamePage() {
     // Stop at the end of the play being previewed (only while playing, so a seek past it
     // doesn't loop).
     if (preview && !v.paused && v.currentTime >= preview.end) v.pause()
+  }
+
+  /**
+   * Add the kept plays to Scheme HQ as a game, then chart them. Each play becomes a clip on
+   * the game ("Wide - Clip 003.mp4", cut from the video on demand), so the chart page tracks
+   * and draws it like a Hudl clip and saves the charted play into a folder. Only the plays'
+   * fingerprints and details are saved; the video stays on this computer.
+   */
+  async function addToApp() {
+    if (!file || !index) return
+    const teamId = snap.teamId
+    const userId = snap.session?.user.id ?? null
+    if (!demo && (teamId == null || userId == null)) {
+      setError('Sign in as a coach to add plays to Scheme HQ.')
+      return
+    }
+    const chosen = rows.map((p, i) => ({ p, n: i + 1 })).filter(({ p }) => p.kept)
+    if (chosen.length === 0) return
+    setError(null)
+    const files: ExportFile[] = []
+    for (const { p, n } of chosen) {
+      const name = `Wide - Clip ${String(n).padStart(3, '0')}.mp4`
+      const { start, end } = p
+      const size = (await writeClip(file, index, start, end)).size
+      files.push({ name, size, open: () => writeClip(file, index, start, end) })
+    }
+    try {
+      setAdding({ done: 0, total: files.length })
+      const read = await readExport(files, {
+        onProgress: ({ done, total }) => setAdding({ done, total }),
+      })
+      const name = baseName(file.name)
+      let filmId = EXAMPLE_GAME
+      if (!demo) {
+        const result = await saveImport({
+          teamId: teamId!,
+          userId: userId!,
+          read,
+          details: {
+            title: opponent.trim() ? `vs ${opponent.trim()}` : name,
+            opponent: opponent.trim() || null,
+            gameDate: null,
+          },
+        })
+        filmId = result.filmId
+      }
+      rememberExport({ filmId, name, files, read })
+      void navigate(`/chart/${filmId}`)
+    } catch (err) {
+      setError(message(err, 'Couldn’t add the plays to Scheme HQ.'))
+    } finally {
+      setAdding(null)
+    }
   }
 
   function saveResults() {
@@ -619,6 +694,45 @@ export function CutGamePage() {
             Space plays or pauses. Arrow keys step 1 second (5 with Shift). Clips start on the
             nearest keyframe, so each may start a moment early.
           </p>
+
+          {rows.length > 0 ? (
+            <div className="grid gap-2 rounded-lg border bg-card px-4 py-3">
+              <h2 className="text-base font-semibold">Chart these plays in Scheme HQ</h2>
+              <p className="text-sm text-muted-foreground">
+                Adds the kept plays to Scheme HQ as a game and opens charting: track each play, draw
+                offense and defense, then save the play into a scout pack folder. The video stays on
+                this computer; only the plays and their charts are saved.
+              </p>
+              <div className="flex flex-wrap items-end gap-2">
+                <label className="grid gap-1 text-sm">
+                  <span className="text-xs text-muted-foreground">Opponent (optional)</span>
+                  <input
+                    value={opponent}
+                    onChange={(e) => setOpponent(e.target.value)}
+                    placeholder="e.g. Mountain Ridge"
+                    className="h-9 rounded-lg border border-input bg-transparent px-2.5 text-sm outline-none focus-visible:focus-ring"
+                  />
+                </label>
+                <Button
+                  onClick={() => void addToApp()}
+                  disabled={busy || kept === 0 || adding != null}
+                >
+                  <ClipboardPen className="size-4" />
+                  {adding
+                    ? `Adding ${adding.done} of ${adding.total}…`
+                    : `Add ${kept} play${kept === 1 ? '' : 's'} and start charting`}
+                </Button>
+              </div>
+              {!demo && snap.ready && snap.session == null ? (
+                <p className="text-sm text-muted-foreground">
+                  <Link to="/login?next=/chart/cut" className="underline underline-offset-2">
+                    Sign in
+                  </Link>{' '}
+                  first, then drop the game here again.
+                </p>
+              ) : null}
+            </div>
+          ) : null}
 
           <div className="grid gap-2">
             <div className="flex flex-wrap items-center justify-between gap-2">

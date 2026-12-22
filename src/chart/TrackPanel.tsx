@@ -44,6 +44,9 @@ import {
   type TrackResult,
 } from '../vision/track'
 import { decodeTracks, encodeTracks, TracksTooLargeError } from '../vision/trackStore'
+import { FieldFollower } from '../vision/fieldFollow'
+import { fullSizeH, homographyAt, scaledH } from '../film/trackTest'
+import type { SampledFrame } from '../vision/decode'
 import { formatClipTime, playName, snapFromTime, type ChartClip } from './chartClips'
 import { offenseFormations, startChart, type ChartStart } from './chartStart'
 import type { ClipControls, ClipMedia } from './ClipPlayer'
@@ -172,6 +175,9 @@ export function useClipTracking({
   const [chosen, setChosen] = useState<ChartStart | null>(null)
   const [early, setEarly] = useState<FrameDetections[]>([])
   const [busy, setBusy] = useState(false)
+  /** The field fit of every tracked frame (the camera pans and zooms through a play). */
+  const [frameFits, setFrameFits] = useState<{ times: number[]; Hs: Mat3[] } | null>(null)
+  const [show, setShow] = useState({ offense: true, defense: true, routes: true, lines: true })
   const frameImage = useRef<ImageData | null>(null)
   const detectorRef = useRef<Promise<Detector> | null>(null)
 
@@ -438,15 +444,46 @@ export function useClipTracking({
     try {
       const [d, { sampleFrames }] = await Promise.all([getDetector(), import('../vision/decode')])
       const blob = await media.file.open()
+      // Follow the field frame by frame as the camera pans and zooms, on a smaller copy of each
+      // frame (the fit samples along the lines, so full size isn't needed). Same frames, same
+      // order as the detector gets.
+      const fit = { times: [] as number[], Hs: [] as Mat3[] }
+      const H0 = calibration.H
+      let follower: FieldFollower | null = null
+      let canvas: OffscreenCanvas | null = null
+      async function* withFieldFit(src: AsyncIterable<SampledFrame>) {
+        for await (const f of src) {
+          if (f.t >= snapT! - 0.11 && typeof OffscreenCanvas !== 'undefined') {
+            const s = Math.min(1, 960 / f.width)
+            const w = Math.round(f.width * s)
+            const h = Math.round(f.height * s)
+            canvas ??= new OffscreenCanvas(w, h)
+            const ctx = canvas.getContext('2d', { willReadFrequently: true })
+            if (ctx) {
+              ctx.drawImage(f.frame, 0, 0, w, h)
+              if (follower == null) {
+                follower = new FieldFollower(scaledH(H0, s), { cfg })
+                fit.Hs.push(H0)
+              } else {
+                fit.Hs.push(fullSizeH(follower.next(ctx.getImageData(0, 0, w, h)).H, s))
+              }
+              fit.times.push(f.t)
+            }
+          }
+          yield f
+        }
+      }
       const frames = await detectFrames({
-        frames: sampleFrames(blob, { signal: controller.signal }),
+        frames: withFieldFit(sampleFrames(blob, { signal: controller.signal })),
         detector: d,
         snapT,
         signal: controller.signal,
         onProgress: (t) => setProgress({ t, end }),
       })
       if (frames.length === 0) throw new Error('No frames were read after the snap.')
-      const tracked = track(calibration.H, seeds, frames, {
+      const perFrame = fit.Hs.length === frames.length
+      setFrameFits(perFrame ? fit : null)
+      const tracked = track(perFrame ? (_f, i) => fit.Hs[i]! : H0, seeds, frames, {
         snapT,
         ...(linemenFixed ? { modes: LINEMEN_ON_TEMPLATE } : {}),
       })
@@ -525,12 +562,27 @@ export function useClipTracking({
       )
     }
     if (step === 'review' && result) {
+      const H = (frameFits && homographyAt(frameFits.times, frameFits.Hs, time)) ?? calibration.H
+      const shown = (tone: string) =>
+        tone === 'offense' ? show.offense : tone === 'defense' ? show.defense : true
       return (
         <FieldMarkersOverlay
           frame={frame}
-          H={calibration.H}
-          anchor={anchor}
-          markers={trackMarkers(result, time)}
+          H={H}
+          anchor={visibleAnchor(H, m)}
+          markers={trackMarkers(result, time).filter((mk) => shown(mk.tone))}
+          trails={
+            show.routes
+              ? result.players
+                  .filter((p) => shown(p.team) && p.mode === 'track')
+                  .map((p) => ({
+                    id: p.id,
+                    tone: p.team,
+                    points: p.points.filter((q) => q.t <= time && q.state !== 'lost'),
+                  }))
+              : []
+          }
+          {...(show.lines ? { grid: cfg } : {})}
         />
       )
     }
@@ -722,6 +774,36 @@ export function useClipTracking({
               ? 'Tracked before. The dots on the clip follow each player as it plays.'
               : 'Tracked. The play is in the editor; check the flagged waypoints.'}
           </p>
+          <div
+            className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs"
+            role="group"
+            aria-label="Show on the film"
+          >
+            <span className="text-muted-foreground">Show</span>
+            {(
+              [
+                ['offense', 'Offense'],
+                ['defense', 'Defense'],
+                ['routes', 'Routes'],
+                ['lines', 'Field lines'],
+              ] as const
+            ).map(([key, label]) => (
+              <label key={key} className="flex items-center gap-1">
+                <input
+                  type="checkbox"
+                  checked={show[key]}
+                  onChange={(e) => setShow((v) => ({ ...v, [key]: e.target.checked }))}
+                />
+                {label}
+              </label>
+            ))}
+          </div>
+          {frameFits ? (
+            <p className="text-xs text-muted-foreground">
+              The field is followed frame by frame, so dots stay put when the camera pans. If the
+              faint lines slide off the paint, the dots there are off too.
+            </p>
+          ) : null}
           {warnings.length > 0 ? (
             <ul className="list-disc pl-5 text-xs text-muted-foreground">
               {warnings.map((w) => (
