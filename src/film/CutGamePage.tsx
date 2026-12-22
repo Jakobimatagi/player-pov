@@ -36,6 +36,7 @@ import { TrackClip } from './TrackClip'
 import { getAuthSnap, startAuth, subscribeAuth } from '../auth/session'
 import { supabase } from '../data/supabase'
 import { loadSavedClips, saveImport } from '../data/filmImport'
+import { saveGameColors } from './gameColors'
 import { uploadClipVideo } from '../data/clipVideos'
 import { parseClipName } from './hudlExport'
 import { EXAMPLE_GAME, rememberExport } from '../chart/exportSession'
@@ -133,6 +134,9 @@ export function CutGamePage() {
   const demo = supabase == null
   const navigate = useNavigate()
   const [opponent, setOpponent] = useState('')
+  const [ourName, setOurName] = useState('')
+  const [ourColor, setOurColor] = useState('#b91c1c')
+  const [theirColor, setTheirColor] = useState('#f5f5f5')
   const [adding, setAdding] = useState<{
     what: 'reading' | 'uploading'
     done: number
@@ -380,7 +384,9 @@ export function CutGamePage() {
           userId: userId!,
           read,
           details: {
-            title: opponent.trim() ? `vs ${opponent.trim()}` : name,
+            title: opponent.trim()
+              ? `${ourName.trim() ? `${ourName.trim()} ` : ''}vs ${opponent.trim()}`
+              : name,
             opponent: opponent.trim() || null,
             gameDate: null,
           },
@@ -407,6 +413,12 @@ export function CutGamePage() {
           setAdding({ what: 'uploading', done: ++done, total: files.length })
         }
       }
+      saveGameColors(filmId, {
+        ourName: ourName.trim(),
+        ours: ourColor,
+        theirName: opponent.trim(),
+        theirs: theirColor,
+      })
       rememberExport({ filmId, name, files, read })
       void navigate(`/chart/${filmId}`)
     } catch (err) {
@@ -725,19 +737,49 @@ export function CutGamePage() {
             <div className="grid gap-2 rounded-lg border bg-card px-4 py-3">
               <h2 className="text-base font-semibold">Chart these plays in Scheme HQ</h2>
               <p className="text-sm text-muted-foreground">
-                Adds the kept plays to your team as a game and opens charting: track each play, draw
-                offense and defense, then save the play into a scout pack folder. Each kept
+                Adds the kept plays to your team as a game and charts every play for you: snap,
+                field, players, formation, routes and play type. You check each one and save it into
+                a scout pack folder. The jersey colours tell the two teams apart. Each kept
                 play&apos;s clip is stored with it so your staff can watch it; the full game video
                 stays on this computer.
               </p>
               <div className="flex flex-wrap items-end gap-2">
                 <label className="grid gap-1 text-sm">
-                  <span className="text-xs text-muted-foreground">Opponent (optional)</span>
+                  <span className="text-xs text-muted-foreground">Your team</span>
+                  <input
+                    value={ourName}
+                    onChange={(e) => setOurName(e.target.value)}
+                    placeholder="e.g. Cedar Canyon"
+                    className="h-9 rounded-lg border border-input bg-transparent px-2.5 text-sm outline-none focus-visible:focus-ring"
+                  />
+                </label>
+                <label className="grid gap-1 text-sm">
+                  <span className="text-xs text-muted-foreground">Your jerseys</span>
+                  <input
+                    type="color"
+                    value={ourColor}
+                    onChange={(e) => setOurColor(e.target.value)}
+                    aria-label="Your team's jersey colour"
+                    className="h-9 w-14 rounded-lg border border-input bg-transparent p-1"
+                  />
+                </label>
+                <label className="grid gap-1 text-sm">
+                  <span className="text-xs text-muted-foreground">Opponent</span>
                   <input
                     value={opponent}
                     onChange={(e) => setOpponent(e.target.value)}
                     placeholder="e.g. Mountain Ridge"
                     className="h-9 rounded-lg border border-input bg-transparent px-2.5 text-sm outline-none focus-visible:focus-ring"
+                  />
+                </label>
+                <label className="grid gap-1 text-sm">
+                  <span className="text-xs text-muted-foreground">Their jerseys</span>
+                  <input
+                    type="color"
+                    value={theirColor}
+                    onChange={(e) => setTheirColor(e.target.value)}
+                    aria-label="The opponent's jersey colour"
+                    className="h-9 w-14 rounded-lg border border-input bg-transparent p-1"
                   />
                 </label>
                 <Button

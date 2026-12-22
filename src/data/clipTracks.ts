@@ -6,6 +6,8 @@
  * The jsonb also carries how the clip was charted (`chart`: the angle that was calibrated and
  * the snap spot), so opening the clip again redraws the grid and rebuilds the play.
  */
+import type { AutoStep, StepSource } from '../film/autoPlay'
+import type { AutoChart, ChartCorrection } from '../vision/autoChart'
 import type { Mat3 } from '../vision/calibrate'
 import type { SnapSpot } from '../vision/seed'
 import type { StoredTracks } from '../vision/trackStore'
@@ -17,6 +19,21 @@ export interface ChartMeta {
   angle: string
   /** Null until the coach has tapped the ball at the snap. */
   snap: SnapSpot | null
+  /** What charting the play with no taps found, and the coach's fixes to it. */
+  auto?: StoredAuto
+}
+
+/** The no-tap run's labels, how each step got done, and the coach's corrections. */
+export interface StoredAuto {
+  chart: AutoChart | null
+  steps: Partial<Record<AutoStep, StepSource>>
+  /** The step that stopped the run for a tap, if one did. */
+  stoppedAt?: AutoStep
+  notes: string[]
+  oursOn: 'offense' | 'defense' | null
+  corrections: ChartCorrection[]
+  /** Clip seconds of the snap the run used. */
+  snapT?: number
 }
 
 export interface ClipTracksRow {

@@ -8,7 +8,20 @@ import {
   type ReactNode,
 } from 'react'
 import { Navigate, useParams } from 'react-router'
-import { CheckCircle2, FileArchive, FolderOpen } from 'lucide-react'
+import {
+  CheckCircle2,
+  CircleAlert,
+  Download,
+  FileArchive,
+  FolderOpen,
+  Loader2,
+  Sparkles,
+} from 'lucide-react'
+import { Button } from '@/components/ui/button'
+import { fieldConfig } from '../field/fieldConfig'
+import { useAutoCharting, teamColors, type AutoStatus } from './useAutoCharting'
+import type { TeamColors } from '../film/autoPlay'
+import { autoResultsFile } from './autoResults'
 import { cn } from '@/lib/utils'
 import { CoachLayout } from '../app/CoachLayout'
 import { getAuthSnap, startAuth, subscribeAuth } from '../auth/session'
@@ -142,6 +155,36 @@ export function ChartPage() {
     () => (files ? matchExportFiles(clips, files) : new Map<string, ExportFile>()),
     [clips, files],
   )
+  const cfg = useMemo(() => fieldConfig('NFHS'), [])
+  const colors = useMemo(() => teamColors(gameId), [gameId])
+  const autoRun = useAutoCharting({
+    filmId: gameId,
+    clips,
+    fileFor: (c) => {
+      const wide = c.files.find((f) => /wide/i.test(f.angle)) ?? c.files[0]
+      return wide ? (matched.get(clipFileKey(c.id, wide.angle)) ?? null) : null
+    },
+    cfg,
+    teamId,
+    demo,
+  })
+  const autoDone = [...autoRun.status.values()].filter((v) => v.state === 'done').length
+  const autoNeeds = [...autoRun.status.values()].filter((v) => v.state === 'needs').length
+
+  function saveAutoResults() {
+    const blob = new Blob(
+      [JSON.stringify(autoResultsFile(game?.title ?? 'game', clips, autoRun.status), null, 1)],
+      {
+        type: 'application/json',
+      },
+    )
+    const a = document.createElement('a')
+    a.href = URL.createObjectURL(blob)
+    a.download = `${(game?.title ?? 'game').replace(/[^\w-]+/g, '-')}-auto-chart.json`
+    a.click()
+    setTimeout(() => URL.revokeObjectURL(a.href), 10_000)
+  }
+
   const clipFiles = useMemo(() => {
     const out = new Map<string, ExportFile>()
     if (clip == null) return out
@@ -292,6 +335,36 @@ export function ChartPage() {
                 </select>
               </label>
             </div>
+            {files != null ? (
+              <div className="grid gap-1.5 rounded-lg border px-2.5 py-2">
+                {autoRun.running ? (
+                  <Button size="sm" variant="outline" onClick={autoRun.stop}>
+                    <Loader2 className="animate-spin" /> Stop charting
+                  </Button>
+                ) : (
+                  <Button size="sm" onClick={() => void autoRun.runAll()}>
+                    <Sparkles /> Chart every play
+                  </Button>
+                )}
+                {autoRun.status.size > 0 ? (
+                  <p className="text-xs text-muted-foreground tabular-nums" role="status">
+                    {autoDone} charted with no taps · {autoNeeds} need a tap
+                  </p>
+                ) : (
+                  <p className="text-xs text-muted-foreground">
+                    Finds the snap, field, players, formation, routes and play type on every play.
+                    {colors
+                      ? ''
+                      : ' Jersey colours from loading the game help it tell the teams apart.'}
+                  </p>
+                )}
+                {autoDone + autoNeeds > 0 && !autoRun.running ? (
+                  <Button size="sm" variant="ghost" onClick={saveAutoResults}>
+                    <Download /> Save results
+                  </Button>
+                ) : null}
+              </div>
+            ) : null}
             <p className="text-xs text-muted-foreground tabular-nums">
               {shown.length} of {clips.length} plays · {clips.filter((c) => c.playId).length}{' '}
               charted
@@ -324,7 +397,9 @@ export function ChartPage() {
                         Play {c.playNumber ?? '?'}
                         {c.playId ? (
                           <CheckCircle2 className="size-4 text-primary" aria-label="Charted" />
-                        ) : null}
+                        ) : (
+                          <AutoBadge status={autoRun.status.get(c.id)} />
+                        )}
                       </span>
                       <span className="truncate text-xs text-muted-foreground">
                         {[situation(c), c.formation].filter(Boolean).join(' · ') || 'No breakdown'}
@@ -420,6 +495,8 @@ export function ChartPage() {
               templates={templates.templates}
               folders={folders}
               onCharted={(playId) => updateClip(clip.id, { playId })}
+              auto={autoRun.status.get(clip.id)}
+              colors={colors}
               onTapsRecorded={() => setTaps(tapStats(readTapLog()))}
             />
           )}
@@ -446,6 +523,8 @@ function ClipWorkspace({
   folders,
   onCharted,
   onTapsRecorded,
+  auto,
+  colors,
 }: {
   clip: ChartClip
   /** The local file per angle, or null until the export is opened. */
@@ -460,6 +539,8 @@ function ClipWorkspace({
   folders: readonly Folder[]
   onCharted: (playId: string) => void
   onTapsRecorded: () => void
+  auto?: AutoStatus | undefined
+  colors?: TeamColors | null
 }) {
   const controls = useRef<ClipControls | null>(null)
   // Every press while charting this clip, for the taps-per-play measure (#106).
@@ -480,6 +561,8 @@ function ClipWorkspace({
     templates,
     onTracked: setTracked,
     onSnap: (ms) => onSnap(ms),
+    auto,
+    colors: colors ?? null,
   })
 
   return (
@@ -537,4 +620,13 @@ function ClipWorkspace({
       </section>
     </>
   )
+}
+
+function AutoBadge({ status }: { status: AutoStatus | undefined }) {
+  if (status == null) return null
+  if (status.state === 'running' || status.state === 'queued')
+    return <Loader2 className="size-4 animate-spin text-muted-foreground" aria-label="Charting" />
+  if (status.state === 'done')
+    return <Sparkles className="size-4 text-primary" aria-label="Charted for you, check it" />
+  return <CircleAlert className="size-4 text-amber-600" aria-label="Needs a tap" />
 }
