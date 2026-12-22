@@ -1,22 +1,42 @@
 import { useCallback, useEffect, useRef, useState, type DragEvent } from 'react'
 import { Link } from 'react-router'
-import { ArrowLeft, Download, FileVideo, Scissors, Search, Trash2, X } from 'lucide-react'
+import {
+  ArrowLeft,
+  Download,
+  FileJson,
+  FileVideo,
+  FolderDown,
+  Play,
+  RotateCcw,
+  Trash2,
+  X,
+} from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
 import { CutError, readVideoIndex, writeClip, type VideoIndex } from './mp4Cut'
-import { scanMotion, segmentPlays, type PlayRange } from './findPlays'
+import {
+  marksFile,
+  playsFromMarks,
+  scanMotion,
+  segmentPlays,
+  type MarkedPlay,
+  type MotionSample,
+} from './findPlays'
 
 /**
  * Cut a whole-game video into one clip per play, on this computer (/chart/cut).
  *
- * The coach drops the game file (MP4 or MOV, any size), optionally lets the page suggest where
- * each play is, fixes or marks plays by hand with I and O, and downloads the plays as short MP4s.
- * The file is read in pieces and never uploaded; clips are cut on keyframes without re-encoding.
+ * The coach drops the game file (MP4 or MOV, any size). The page finds the plays on its own and
+ * lists them with a picture of each; the coach keeps, nudges or drops each one, marks any it
+ * missed with I and O, and saves the plays as short MP4s. The file is read in pieces and never
+ * uploaded; clips are cut on keyframes without re-encoding.
+ *
+ * "Save marks" writes the plays as the coach left them, where the finder first put them and the
+ * finder's motion signals, so the finder can be tuned on real film without the video.
  */
 
-interface Play extends PlayRange {
+interface Row extends MarkedPlay {
   id: number
-  keep: boolean
 }
 
 type Stage =
@@ -35,9 +55,8 @@ function clock(t: number): string {
   return `${m}:${s.toFixed(1).padStart(4, '0')}`
 }
 
-function baseName(name: string): string {
-  return name.replace(/\.[^.]+$/, '')
-}
+const baseName = (name: string) => name.replace(/\.[^.]+$/, '')
+const clipName = (base: string, n: number) => `${base} - Play ${String(n).padStart(3, '0')}.mp4`
 
 function download(blob: Blob, name: string) {
   const url = URL.createObjectURL(blob)
@@ -50,7 +69,44 @@ function download(blob: Blob, name: string) {
   setTimeout(() => URL.revokeObjectURL(url), 10_000)
 }
 
+interface DirectoryHandle {
+  getFileHandle(
+    name: string,
+    options: { create: boolean },
+  ): Promise<{
+    createWritable(): Promise<{ write(data: Blob): Promise<void>; close(): Promise<void> }>
+  }>
+}
+type DirectoryPicker = (options?: { mode?: 'readwrite' }) => Promise<DirectoryHandle>
+const pickDirectory = (): DirectoryPicker | null =>
+  typeof window !== 'undefined' && 'showDirectoryPicker' in window
+    ? (window as unknown as { showDirectoryPicker: DirectoryPicker }).showDirectoryPicker
+    : null
+
+const isVideo = (f: File) => /^video\//.test(f.type) || /\.(mp4|mov|m4v)$/i.test(f.name)
+const isMarks = (f: File) => /\.json$/i.test(f.name)
+
 let nextId = 1
+
+/** A small picture of the video at time t, from a hidden <video>. */
+async function grab(video: HTMLVideoElement, t: number): Promise<string | null> {
+  await new Promise<void>((resolve) => {
+    const done = () => {
+      video.removeEventListener('seeked', done)
+      resolve()
+    }
+    video.addEventListener('seeked', done)
+    video.currentTime = t
+    setTimeout(done, 1500)
+  })
+  const canvas = document.createElement('canvas')
+  canvas.width = 160
+  canvas.height = 90
+  const ctx = canvas.getContext('2d')
+  if (!ctx || video.videoWidth === 0) return null
+  ctx.drawImage(video, 0, 0, 160, 90)
+  return canvas.toDataURL('image/jpeg', 0.7)
+}
 
 export function CutGamePage() {
   const [file, setFile] = useState<File | null>(null)
@@ -58,17 +114,72 @@ export function CutGamePage() {
   const [index, setIndex] = useState<VideoIndex | null>(null)
   const [stage, setStage] = useState<Stage>({ kind: 'idle' })
   const [error, setError] = useState<string | null>(null)
-  const [plays, setPlays] = useState<Play[]>([])
+  const [notice, setNotice] = useState<string | null>(null)
+  const [rows, setRows] = useState<Row[]>([])
+  const [motion, setMotion] = useState<MotionSample[] | null>(null)
+  const [thumbs, setThumbs] = useState<Map<number, { t: number; url: string }>>(new Map())
   const [markIn, setMarkIn] = useState<number | null>(null)
   const [dragging, setDragging] = useState(false)
   const [abort, setAbort] = useState<AbortController | null>(null)
   const video = useRef<HTMLVideoElement>(null)
+  const still = useRef<HTMLVideoElement>(null)
 
   useEffect(() => () => void (src && URL.revokeObjectURL(src)), [src])
 
-  async function open(f: File) {
+  const findPlays = useCallback(async (f: File, idx: VideoIndex) => {
     setError(null)
-    setPlays([])
+    const controller = new AbortController()
+    setAbort(controller)
+    setStage({ kind: 'scanning', fraction: 0 })
+    try {
+      const signal = await scanMotion(f, idx, {
+        signal: controller.signal,
+        onProgress: (fraction) => setStage({ kind: 'scanning', fraction }),
+      })
+      setMotion(signal)
+      const found = segmentPlays(signal, idx.duration)
+      setRows((list) => {
+        // Plays already marked by hand stay; found plays fill in around them.
+        const fresh = found
+          .filter((p) => !list.some((m) => m.start < p.end && p.start < m.end))
+          .map((p) => ({ ...p, kept: true, suggested: { ...p }, id: nextId++ }))
+        return [...list, ...fresh].sort((a, b) => a.start - b.start)
+      })
+      setNotice(
+        found.length
+          ? `Found ${found.length} plays. Check each one: keep it, nudge it or drop it.`
+          : null,
+      )
+      if (found.length === 0) setError('No plays stood out. Mark them by hand with I and O.')
+    } catch (err) {
+      if (!(err instanceof DOMException && err.name === 'AbortError')) {
+        setError(message(err, 'Finding plays failed. Mark them by hand with I and O.'))
+      }
+    } finally {
+      setAbort(null)
+      setStage({ kind: 'ready' })
+    }
+  }, [])
+
+  async function loadMarks(f: File): Promise<boolean> {
+    try {
+      const plays = playsFromMarks(JSON.parse(await f.text()))
+      if (!plays) throw new Error('That file isn’t a Scheme HQ marks file.')
+      setRows(plays.map((p) => ({ ...p, id: nextId++ })))
+      setNotice(`Loaded ${plays.length} plays from ${f.name}.`)
+      return true
+    } catch (err) {
+      setError(message(err, 'Couldn’t read that marks file.'))
+      return false
+    }
+  }
+
+  async function open(f: File, marks?: File) {
+    setError(null)
+    setNotice(null)
+    setRows([])
+    setMotion(null)
+    setThumbs(new Map())
     setMarkIn(null)
     setIndex(null)
     setFile(f)
@@ -77,45 +188,49 @@ export function CutGamePage() {
       return URL.createObjectURL(f)
     })
     setStage({ kind: 'indexing', name: f.name, fraction: 0 })
+    let idx: VideoIndex
     try {
-      const idx = await readVideoIndex(f, (fraction) =>
+      idx = await readVideoIndex(f, (fraction) =>
         setStage({ kind: 'indexing', name: f.name, fraction }),
       )
-      setIndex(idx)
-      setStage({ kind: 'ready' })
     } catch (err) {
       setError(message(err, 'Couldn’t read that video.'))
       setStage({ kind: 'idle' })
+      return
     }
+    setIndex(idx)
+    if (marks && (await loadMarks(marks))) {
+      setStage({ kind: 'ready' })
+      return
+    }
+    void findPlays(f, idx)
   }
 
   function onDrop(e: DragEvent) {
     e.preventDefault()
     setDragging(false)
-    const f = [...e.dataTransfer.files].find((x) =>
-      /video|\.mp4$|\.mov$|\.m4v$/i.test(x.type || x.name),
-    )
-    if (f) void open(f)
+    const files = [...e.dataTransfer.files]
+    const v = files.find(isVideo)
+    const m = files.find(isMarks)
+    if (v) void open(v, m)
+    else if (m && index) void loadMarks(m)
     else setError('Drop a video file (MP4 or MOV).')
   }
 
   const now = () => video.current?.currentTime ?? 0
 
-  const addPlay = useCallback((start: number, end: number) => {
-    if (!(end - start > 0.3)) return
-    setPlays((list) =>
-      [...list, { id: nextId++, start, end, keep: true }].sort((a, b) => a.start - b.start),
-    )
-  }, [])
-
   const markStart = useCallback(() => setMarkIn(now()), [])
   const markEnd = useCallback(() => {
     const t = now()
-    if (markIn != null && t > markIn) {
-      addPlay(markIn, t)
+    if (markIn != null && t - markIn > 0.3) {
+      setRows((list) =>
+        [...list, { id: nextId++, start: markIn, end: t, kept: true }].sort(
+          (a, b) => a.start - b.start,
+        ),
+      )
       setMarkIn(null)
     }
-  }, [markIn, addPlay])
+  }, [markIn])
 
   useEffect(() => {
     if (index == null) return
@@ -139,69 +254,38 @@ export function CutGamePage() {
     return () => window.removeEventListener('keydown', onKey)
   }, [index, markStart, markEnd])
 
-  async function findPlays() {
-    if (!file || !index) return
-    setError(null)
-    const controller = new AbortController()
-    setAbort(controller)
-    setStage({ kind: 'scanning', fraction: 0 })
-    try {
-      const motion = await scanMotion(file, index, {
-        signal: controller.signal,
-        onProgress: (fraction) => setStage({ kind: 'scanning', fraction }),
-      })
-      const found = segmentPlays(motion, index.duration)
-      setPlays((list) => {
-        // Plays already marked stay; suggestions fill in around them.
-        const manual = list
-        const merged = [
-          ...manual,
-          ...found
-            .filter((f) => !manual.some((m) => m.start < f.end && f.start < m.end))
-            .map((f) => ({ ...f, id: nextId++, keep: true })),
-        ]
-        return merged.sort((a, b) => a.start - b.start)
-      })
-      if (found.length === 0) setError('No plays stood out. Mark them by hand with I and O.')
-    } catch (err) {
-      if (!(err instanceof DOMException && err.name === 'AbortError')) {
-        setError(message(err, 'Finding plays failed. Mark them by hand with I and O.'))
-      }
-    } finally {
-      setAbort(null)
-      setStage({ kind: 'ready' })
+  // Pictures for the list, one play at a time, from a hidden copy of the video.
+  useEffect(() => {
+    const v = still.current
+    if (!v || stage.kind === 'scanning') return
+    const want = rows.find((r) => {
+      const t = Math.min(r.end, r.start + 1.5)
+      return Math.abs((thumbs.get(r.id)?.t ?? -1) - t) > 0.05
+    })
+    if (!want) return
+    let cancelled = false
+    const t = Math.min(want.end, want.start + 1.5)
+    void grab(v, t).then((url) => {
+      if (cancelled) return
+      setThumbs((m) => new Map(m).set(want.id, { t, url: url ?? '' }))
+    })
+    return () => {
+      cancelled = true
     }
-  }
+  }, [rows, thumbs, stage.kind])
 
-  async function saveClips() {
-    if (!file || !index) return
-    const chosen = plays.filter((p) => p.keep)
-    if (chosen.length === 0) return
-    setError(null)
-    const base = baseName(file.name)
-    try {
-      for (const [i, p] of chosen.entries()) {
-        setStage({ kind: 'saving', done: i, total: chosen.length })
-        const clip = await writeClip(file, index, p.start, p.end)
-        const n = plays.indexOf(p) + 1
-        download(clip, `${base} - Play ${String(n).padStart(3, '0')}.mp4`)
-        // Browsers drop downloads fired too close together.
-        await new Promise((r) => setTimeout(r, 400))
-      }
-    } catch (err) {
-      setError(message(err, 'Saving the clips failed.'))
-    } finally {
-      setStage({ kind: 'ready' })
-    }
-  }
-
-  const update = (id: number, change: Partial<Play>) =>
-    setPlays((list) =>
+  const update = (id: number, change: Partial<Row>) =>
+    setRows((list) =>
       list
         .map((p) => (p.id === id ? { ...p, ...change } : p))
-        .filter((p) => p.end > p.start)
+        .filter((p) => p.end - p.start > 0.3)
         .sort((a, b) => a.start - b.start),
     )
+
+  const nudge = (p: Row, edge: 'start' | 'end', by: number) => {
+    const max = index?.duration ?? Infinity
+    update(p.id, { [edge]: Math.min(max, Math.max(0, p[edge] + by)) })
+  }
 
   const seek = (t: number, play = false) => {
     const v = video.current
@@ -210,11 +294,72 @@ export function CutGamePage() {
     if (play) void v.play()
   }
 
+  async function saveClips(toFolder: boolean) {
+    if (!file || !index) return
+    const chosen = rows.map((p, i) => ({ p, n: i + 1 })).filter(({ p }) => p.kept)
+    if (chosen.length === 0) return
+    setError(null)
+    const base = baseName(file.name)
+    let dir: DirectoryHandle | null = null
+    if (toFolder) {
+      const picker = pickDirectory()
+      if (!picker) return
+      try {
+        dir = await picker({ mode: 'readwrite' })
+      } catch {
+        return // Picker closed.
+      }
+    }
+    try {
+      for (const [i, { p, n }] of chosen.entries()) {
+        setStage({ kind: 'saving', done: i, total: chosen.length })
+        const clip = await writeClip(file, index, p.start, p.end)
+        if (dir) {
+          const handle = await dir.getFileHandle(clipName(base, n), { create: true })
+          const w = await handle.createWritable()
+          await w.write(clip)
+          await w.close()
+        } else {
+          download(clip, clipName(base, n))
+          // Browsers drop downloads fired too close together.
+          await new Promise((r) => setTimeout(r, 400))
+        }
+      }
+      setNotice(`Saved ${chosen.length} clip${chosen.length === 1 ? '' : 's'}.`)
+    } catch (err) {
+      setError(message(err, 'Saving the clips failed.'))
+    } finally {
+      setStage({ kind: 'ready' })
+    }
+  }
+
+  function saveMarks() {
+    if (!file || !index) return
+    const json = marksFile(
+      { name: file.name, size: file.size, duration: index.duration },
+      rows,
+      motion ?? undefined,
+    )
+    download(
+      new Blob([JSON.stringify(json)], { type: 'application/json' }),
+      `${baseName(file.name)}.plays.json`,
+    )
+  }
+
   const busy = stage.kind === 'indexing' || stage.kind === 'scanning' || stage.kind === 'saving'
-  const kept = plays.filter((p) => p.keep).length
+  const kept = rows.filter((p) => p.kept).length
+  const canPickFolder = pickDirectory() != null
 
   return (
-    <main className="mx-auto grid max-w-5xl gap-6 px-4 py-6">
+    <main
+      className="mx-auto grid max-w-5xl gap-6 px-4 py-6"
+      onDragOver={(e) => {
+        e.preventDefault()
+        setDragging(true)
+      }}
+      onDragLeave={() => setDragging(false)}
+      onDrop={onDrop}
+    >
       <header className="grid gap-2">
         <Link
           to="/chart"
@@ -224,20 +369,14 @@ export function CutGamePage() {
         </Link>
         <h1 className="font-display text-2xl font-semibold">Cut a game into plays</h1>
         <p className="text-sm text-muted-foreground">
-          Drop a whole-game video. It stays on this computer: nothing is uploaded. Mark each play,
-          or let the page suggest them, then download the plays as short clips.
+          Drop a whole-game video and the plays are found for you. Check each one, then save them as
+          short clips. The video stays on this computer: nothing is uploaded.
         </p>
       </header>
 
       {index == null ? (
         <section
           aria-label="Open a game video"
-          onDragOver={(e) => {
-            e.preventDefault()
-            setDragging(true)
-          }}
-          onDragLeave={() => setDragging(false)}
-          onDrop={onDrop}
           className={cn(
             'grid gap-4 rounded-xl border border-dashed bg-card p-8 text-center',
             dragging && 'border-primary bg-primary/5',
@@ -246,7 +385,9 @@ export function CutGamePage() {
           <FileVideo className="mx-auto size-8 text-muted-foreground" />
           <div className="grid gap-1">
             <h2 className="text-base font-semibold">Drop the game video here</h2>
-            <p className="text-sm text-muted-foreground">MP4 or MOV, any size.</p>
+            <p className="text-sm text-muted-foreground">
+              MP4 or MOV, any size. Drop a saved marks file with it to pick up where you left off.
+            </p>
           </div>
           <div className="flex justify-center">
             <label
@@ -258,20 +399,22 @@ export function CutGamePage() {
               <FileVideo className="size-4" /> Choose video
               <input
                 type="file"
-                accept="video/*,.mp4,.mov,.m4v"
+                accept="video/*,.mp4,.mov,.m4v,.json"
+                multiple
                 className="sr-only"
                 disabled={busy}
                 onChange={(e) => {
-                  const f = e.target.files?.[0]
+                  const files = [...(e.target.files ?? [])]
                   e.target.value = ''
-                  if (f) void open(f)
+                  const v = files.find(isVideo)
+                  if (v) void open(v, files.find(isMarks))
                 }}
               />
             </label>
           </div>
           {stage.kind === 'indexing' ? (
             <p className="text-sm text-muted-foreground" role="status">
-              Reading {stage.name}… {Math.round(stage.fraction * 100)}%
+              Opening {stage.name}… {Math.round(stage.fraction * 100)}%
             </p>
           ) : null}
         </section>
@@ -299,7 +442,9 @@ export function CutGamePage() {
               onClick={() => {
                 setIndex(null)
                 setFile(null)
-                setPlays([])
+                setRows([])
+                setMotion(null)
+                setNotice(null)
                 setStage({ kind: 'idle' })
               }}
             >
@@ -313,32 +458,51 @@ export function CutGamePage() {
             playsInline
             className="w-full rounded-lg bg-muted"
           />
+          <video ref={still} src={src} muted preload="auto" className="hidden" />
+
+          {stage.kind === 'scanning' ? (
+            <div className="grid gap-2 rounded-lg border bg-card px-4 py-3" role="status">
+              <div className="flex items-center justify-between gap-2 text-sm">
+                <span>Finding the plays… {Math.round(stage.fraction * 100)}%</span>
+                <Button variant="ghost" size="sm" onClick={() => abort?.abort()}>
+                  Stop
+                </Button>
+              </div>
+              <div className="h-1.5 overflow-hidden rounded-full bg-muted">
+                <div
+                  className="h-full bg-primary transition-[width]"
+                  style={{ width: `${Math.round(stage.fraction * 100)}%` }}
+                />
+              </div>
+              <p className="text-xs text-muted-foreground">
+                This reads the whole game, so it can take a few minutes. You can mark plays by hand
+                meanwhile.
+              </p>
+            </div>
+          ) : null}
+
+          {notice ? <p className="text-sm text-muted-foreground">{notice}</p> : null}
 
           <div className="flex flex-wrap items-center gap-2">
-            <Button variant="outline" onClick={markStart} disabled={busy}>
+            <Button variant="outline" onClick={markStart} disabled={stage.kind === 'saving'}>
               Mark start <kbd className="ml-1 text-xs text-muted-foreground">I</kbd>
             </Button>
-            <Button variant="outline" onClick={markEnd} disabled={busy || markIn == null}>
+            <Button
+              variant="outline"
+              onClick={markEnd}
+              disabled={stage.kind === 'saving' || markIn == null}
+            >
               Mark end <kbd className="ml-1 text-xs text-muted-foreground">O</kbd>
             </Button>
             {markIn != null ? (
               <span className="text-sm text-muted-foreground">Start at {clock(markIn)}</span>
             ) : null}
             <span className="grow" />
-            {stage.kind === 'scanning' ? (
-              <>
-                <span className="text-sm text-muted-foreground" role="status">
-                  Looking for plays… {Math.round(stage.fraction * 100)}%
-                </span>
-                <Button variant="ghost" onClick={() => abort?.abort()}>
-                  Stop
-                </Button>
-              </>
-            ) : (
-              <Button variant="outline" onClick={() => void findPlays()} disabled={busy}>
-                <Search className="size-4" /> Suggest plays
+            {stage.kind !== 'scanning' && file ? (
+              <Button variant="ghost" onClick={() => void findPlays(file, index)} disabled={busy}>
+                <RotateCcw className="size-4" /> Find plays again
               </Button>
-            )}
+            ) : null}
           </div>
           <p className="text-xs text-muted-foreground">
             Space plays or pauses. Arrow keys step 1 second (5 with Shift). Clips start on the
@@ -348,70 +512,126 @@ export function CutGamePage() {
           <div className="grid gap-2">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h2 className="text-base font-semibold">
-                Plays <span className="text-muted-foreground">({plays.length})</span>
+                Plays{' '}
+                <span className="text-muted-foreground">
+                  ({kept} of {rows.length} kept)
+                </span>
               </h2>
-              <Button onClick={() => void saveClips()} disabled={busy || kept === 0}>
-                <Download className="size-4" />
-                {stage.kind === 'saving'
-                  ? `Saving ${stage.done + 1} of ${stage.total}…`
-                  : `Download ${kept} clip${kept === 1 ? '' : 's'}`}
-              </Button>
+              <div className="flex flex-wrap gap-2">
+                <Button variant="outline" onClick={saveMarks} disabled={rows.length === 0}>
+                  <FileJson className="size-4" /> Save marks
+                </Button>
+                {canPickFolder ? (
+                  <Button onClick={() => void saveClips(true)} disabled={busy || kept === 0}>
+                    <FolderDown className="size-4" />
+                    {stage.kind === 'saving'
+                      ? `Saving ${stage.done + 1} of ${stage.total}…`
+                      : `Save ${kept} clip${kept === 1 ? '' : 's'} to a folder`}
+                  </Button>
+                ) : (
+                  <Button onClick={() => void saveClips(false)} disabled={busy || kept === 0}>
+                    <Download className="size-4" />
+                    {stage.kind === 'saving'
+                      ? `Saving ${stage.done + 1} of ${stage.total}…`
+                      : `Download ${kept} clip${kept === 1 ? '' : 's'}`}
+                  </Button>
+                )}
+              </div>
             </div>
-            {plays.length === 0 ? (
+            {rows.length === 0 && stage.kind !== 'scanning' ? (
               <p className="rounded-lg border border-dashed px-4 py-3 text-sm text-muted-foreground">
                 No plays yet. Pause at the snap and press I, then at the whistle and press O.
               </p>
             ) : (
-              <ol className="grid gap-1">
-                {plays.map((p, i) => (
-                  <li
-                    key={p.id}
-                    className="flex flex-wrap items-center gap-2 rounded-lg border bg-card px-3 py-2 text-sm"
-                  >
-                    <input
-                      type="checkbox"
-                      aria-label={`Download play ${i + 1}`}
-                      checked={p.keep}
-                      onChange={(e) => update(p.id, { keep: e.target.checked })}
-                    />
-                    <span className="w-16 font-medium">Play {i + 1}</span>
-                    <button
-                      type="button"
-                      className="tabular-nums underline-offset-2 hover:underline"
-                      onClick={() => seek(p.start, true)}
+              <ol className="grid gap-1.5">
+                {rows.map((p, i) => {
+                  const thumb = thumbs.get(p.id)?.url
+                  return (
+                    <li
+                      key={p.id}
+                      className={cn(
+                        'flex flex-wrap items-center gap-3 rounded-lg border bg-card px-3 py-2 text-sm',
+                        !p.kept && 'opacity-60',
+                      )}
                     >
-                      {clock(p.start)} – {clock(p.end)}
-                    </button>
-                    <span className="text-muted-foreground tabular-nums">
-                      {(p.end - p.start).toFixed(1)} s
-                    </span>
-                    <span className="grow" />
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      onClick={() => update(p.id, { start: now() })}
-                    >
-                      Start here
-                    </Button>
-                    <Button variant="ghost" size="sm" onClick={() => update(p.id, { end: now() })}>
-                      End here
-                    </Button>
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      aria-label={`Remove play ${i + 1}`}
-                      onClick={() => setPlays((list) => list.filter((x) => x.id !== p.id))}
-                    >
-                      <Trash2 className="size-4" />
-                    </Button>
-                  </li>
-                ))}
+                      <input
+                        type="checkbox"
+                        aria-label={`Keep play ${i + 1}`}
+                        checked={p.kept}
+                        onChange={(e) => update(p.id, { kept: e.target.checked })}
+                      />
+                      <button
+                        type="button"
+                        aria-label={`Watch play ${i + 1}`}
+                        onClick={() => seek(p.start, true)}
+                        className="relative h-[54px] w-24 shrink-0 overflow-hidden rounded bg-muted"
+                      >
+                        {thumb ? (
+                          <img src={thumb} alt="" className="size-full object-cover" />
+                        ) : null}
+                        <Play className="absolute inset-0 m-auto size-4 text-primary-foreground drop-shadow" />
+                      </button>
+                      <div className="grid gap-0.5">
+                        <span className="font-medium">
+                          Play {i + 1}
+                          {p.suggested ? null : (
+                            <span className="ml-1.5 text-xs font-normal text-muted-foreground">
+                              marked by hand
+                            </span>
+                          )}
+                        </span>
+                        <span className="text-muted-foreground tabular-nums">
+                          {clock(p.start)} – {clock(p.end)} · {(p.end - p.start).toFixed(1)} s
+                        </span>
+                      </div>
+                      <span className="grow" />
+                      <div className="flex flex-wrap items-center gap-1">
+                        <span className="text-xs text-muted-foreground">Start</span>
+                        <Button variant="ghost" size="sm" onClick={() => nudge(p, 'start', -1)}>
+                          −1 s
+                        </Button>
+                        <Button variant="ghost" size="sm" onClick={() => nudge(p, 'start', 1)}>
+                          +1 s
+                        </Button>
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          onClick={() => update(p.id, { start: now() })}
+                        >
+                          Here
+                        </Button>
+                        <span className="ml-2 text-xs text-muted-foreground">End</span>
+                        <Button variant="ghost" size="sm" onClick={() => nudge(p, 'end', -1)}>
+                          −1 s
+                        </Button>
+                        <Button variant="ghost" size="sm" onClick={() => nudge(p, 'end', 1)}>
+                          +1 s
+                        </Button>
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          onClick={() => update(p.id, { end: now() })}
+                        >
+                          Here
+                        </Button>
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          aria-label={`Remove play ${i + 1}`}
+                          onClick={() => setRows((list) => list.filter((x) => x.id !== p.id))}
+                        >
+                          <Trash2 className="size-4" />
+                        </Button>
+                      </div>
+                    </li>
+                  )
+                })}
               </ol>
             )}
           </div>
-          <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
-            <Scissors className="size-3.5" /> Clips are cut on this computer without re-encoding,
-            video only.
+          <p className="text-xs text-muted-foreground">
+            Save marks keeps your corrected plays (and how the finder saw the game) in a small file,
+            so you can pick up later and the finder can be tuned on real film.
           </p>
         </section>
       ) : null}

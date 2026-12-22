@@ -1,7 +1,14 @@
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import { clipSamples, keyframeTimes, readVideoIndex, writeClip } from '../src/film/mp4Cut'
-import { decoderDescription, segmentPlays, type MotionSample } from '../src/film/findPlays'
+import {
+  compareThumbs,
+  decoderDescription,
+  marksFile,
+  playsFromMarks,
+  segmentPlays,
+  type MotionSample,
+} from '../src/film/findPlays'
 
 // 6 s of a test pattern, 160×90, 30 fps, H.264 with B-frames, a keyframe every second.
 const fixture = (name: string) =>
@@ -53,7 +60,10 @@ describe('writeClip', () => {
 
 describe('segmentPlays', () => {
   const signal = (fn: (t: number) => number, seconds: number): MotionSample[] =>
-    Array.from({ length: seconds * 2 }, (_, i) => ({ t: i / 2, diff: fn(i / 2) }))
+    Array.from({ length: seconds * 2 }, (_, i) => {
+      const v = fn(i / 2)
+      return { t: i / 2, diff: v, residual: v, camera: 0 }
+    })
 
   it('reads play-by-play recordings as one play per stretch between cuts', () => {
     // A cut every 9 s, quiet-ish film in between.
@@ -69,8 +79,44 @@ describe('segmentPlays', () => {
     const samples = signal((t) => (busy(t) ? 14 : 3) + ((t * 7) % 2), 100)
     const plays = segmentPlays(samples, 100)
     expect(plays).toHaveLength(2)
-    expect(plays[0]!.start).toBeCloseTo(18, 0)
-    expect(plays[0]!.end).toBeCloseTo(29, 0)
-    expect(plays[1]!.start).toBeCloseTo(58, 0)
+    // A second or so before the burst, a second and a half after it.
+    expect(plays[0]!.start).toBeGreaterThan(16)
+    expect(plays[0]!.start).toBeLessThan(20)
+    expect(plays[0]!.end).toBeGreaterThan(27)
+    expect(plays[0]!.end).toBeLessThan(31)
+    expect(plays[1]!.start).toBeGreaterThan(56)
+    expect(plays[1]!.start).toBeLessThan(60)
+  })
+})
+
+describe('compareThumbs', () => {
+  it('sees a pan as camera motion, not player motion', () => {
+    const w = 80
+    const h = 45
+    const pattern = (shift: number) =>
+      Uint8Array.from({ length: w * h }, (_, i) => {
+        const x = (i % w) + shift
+        const y = Math.floor(i / w)
+        return (Math.sin(x * 0.7) * 60 + Math.cos(y * 0.9 + x * 0.2) * 50 + 128) | 0
+      })
+    const m = compareThumbs(pattern(0), pattern(3))
+    expect(m.camera).toBe(3)
+    expect(m.residual).toBeLessThan(1)
+    expect(m.diff).toBeGreaterThan(20)
+  })
+})
+
+describe('marks file', () => {
+  it('round-trips the plays, with where the finder first put them', () => {
+    const file = marksFile({ name: 'game.mp4', size: 10, duration: 60 }, [
+      { start: 1.5, end: 9, kept: true, suggested: { start: 1, end: 10 } },
+      { start: 20, end: 26.25, kept: false },
+    ])
+    const back = playsFromMarks(JSON.parse(JSON.stringify(file)))
+    expect(back).toEqual([
+      { start: 1.5, end: 9, kept: true, suggested: { start: 1, end: 10 } },
+      { start: 20, end: 26.25, kept: false },
+    ])
+    expect(playsFromMarks({ format: 'other', plays: [] })).toBeNull()
   })
 })
