@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest'
-import { isReferee, mergeCrop, missingLinemen, specialTeams } from '../src/vision/snapPlayers'
+import {
+  isReferee,
+  mergeCrop,
+  mergeTiles,
+  missingLinemen,
+  specialTeams,
+  tilesOver,
+} from '../src/vision/snapPlayers'
 
 function shirt(stripe: boolean) {
   const w = 20
@@ -31,6 +38,13 @@ describe('snap players', () => {
     expect(specialTeams(punt, spot)).toBe('punt or field goal')
     const gun = [...[-4, -2, 0, 2, 4].map((dy) => ({ x: 39.4, y: 26 + dy })), { x: 35, y: 26 }]
     expect(specialTeams(gun, spot)).toBeNull()
+    // A scrimmage line with receivers split wide is not a kickoff.
+    const line = [
+      ...[-4, -2, 0, 2, 4, -3, -1, 1, 3].map((dy) => ({ x: 40, y: 26 + dy })),
+      { x: 40.5, y: 6 },
+      { x: 40.5, y: 47 },
+    ]
+    expect(specialTeams(line, null)).toBeNull()
   })
 
   it('fills the linemen the detector merged', () => {
@@ -58,5 +72,22 @@ describe('snap players', () => {
       { box: { x: 135, y: 110, w: 14, h: 40 }, score: 0.6 },
     ]
     expect(mergeCrop(coarse, fine, crop)).toHaveLength(3)
+  })
+
+  it('splits merged linemen with close-ups', () => {
+    const tiles = tilesOver({ x: 0, y: 0, w: 1280, h: 720 }, 640)
+    expect(tiles.length).toBeGreaterThanOrEqual(4)
+    const coarse = [
+      { box: { x: 100, y: 100, w: 60, h: 80 }, score: 0.8 },
+      { box: { x: 900, y: 300, w: 30, h: 60 }, score: 0.9 },
+    ]
+    const tile = {
+      rect: { x: 0, y: 0, w: 640, h: 400 },
+      dets: [
+        { box: { x: 102, y: 100, w: 28, h: 80 }, score: 0.7 },
+        { box: { x: 132, y: 100, w: 28, h: 80 }, score: 0.7 },
+      ],
+    }
+    expect(mergeTiles(coarse, [tile])).toHaveLength(3)
   })
 })

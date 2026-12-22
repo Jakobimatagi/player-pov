@@ -16,7 +16,7 @@ import {
   type TeamColors,
 } from '../film/autoPlay'
 import { loadGameColors } from '../film/gameColors'
-import type { FieldConfig } from '../field/fieldConfig'
+import { fieldConfig, type FieldConfig } from '../field/fieldConfig'
 import type { Mat3 } from '../vision/calibrate'
 import type { Detector } from '../vision/detector'
 import { encodeTracks } from '../vision/trackStore'
@@ -89,6 +89,8 @@ export function useAutoCharting({
     let detector: Detector | null = null
     const colors = teamColors(filmId)
     let previousH: Mat3 | null = null
+    // Hash marks: the game's pick, then what the film showed on the plays before.
+    let field = cfg
     try {
       const [{ createDetector }, { sampleFrames }] = await Promise.all([
         import('../vision/detector'),
@@ -106,13 +108,14 @@ export function useAutoCharting({
             frames: sampleFrames(blob, { signal: controller.signal }),
             reopen: () => sampleFrames(blob, { signal: controller.signal }),
             detector,
-            cfg,
+            cfg: field,
             colors,
             snapT: c.snapMs != null ? c.snapMs / 1000 : null,
             previousH,
             onProgress: (t) => set(c.id, { state: 'running', t }),
           })
           previousH = run.H0
+          field = fieldConfig(run.hashRule)
           const saved = storedFromRun(run)
           if (!demo && teamId) {
             let tracks = null

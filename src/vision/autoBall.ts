@@ -2,8 +2,9 @@
  * Find the ball at the snap with no tap: the line of scrimmage, the ball's spot across the
  * field and which way the offense is going, from where the players stand (field yards).
  *
- * - The line of scrimmage is the thinnest band across the field holding the most players: the
- *   two lines face each other there, ten or so players within a yard and a bit of it.
+ * - With jersey colours, the line of scrimmage is the gap between the two teams, in the middle
+ *   of the field side to side. Without them, it is the thinnest band across the field holding
+ *   the most players.
  * - The ball is the middle of that crowd side to side.
  * - The defense is the side with players far off the ball (safeties, ten yards and more); the
  *   offense's deepest player is rarely past eight. With team colours each colour holds one side
@@ -35,7 +36,71 @@ const median = (v: readonly number[]) => {
   return s.length === 0 ? 0 : s.length % 2 ? s[m]! : (s[m - 1]! + s[m]!) / 2
 }
 
+/** The line where the two colours separate, when both teams are known well enough. */
+function byGap(players: readonly SnapPlayer[]): FoundSnap | null {
+  const labelled = players.filter((p) => p.team === 0 || p.team === 1)
+  const n0 = labelled.filter((p) => p.team === 0).length
+  const n1 = labelled.length - n0
+  if (n0 < 5 || n1 < 5) return null
+  const midY = median(labelled.map((p) => p.at.y))
+  // The middle of the field side to side, where both lines are; wide receivers and corners
+  // can stand anywhere.
+  const inner = labelled.filter((p) => Math.abs(p.at.y - midY) <= 14)
+  if (inner.length < 8) return null
+  const xs = inner.map((p) => p.at.x)
+  let best = -1
+  let bestC: number[] = []
+  let bestO: 1 | -1 = 1
+  for (const o of [1, -1] as const) {
+    for (let c = Math.min(...xs); c <= Math.max(...xs); c += 0.2) {
+      // Team 0 on the low side when o = 1.
+      const score = inner.filter((p) =>
+        p.team === 0 ? o * (p.at.x - c) < 0 : o * (p.at.x - c) > 0,
+      ).length
+      if (score > best) {
+        best = score
+        bestC = [c]
+        bestO = o
+      } else if (score === best && o === bestO) bestC.push(c)
+    }
+  }
+  if (best < inner.length * 0.8) return null
+  // The middle of the gap between the two lines.
+  const c0 = median(bestC)
+  const near = (k: number) =>
+    inner
+      .filter((p) => p.team === k)
+      .map((p) => p.at.x)
+      .sort((a, b) => Math.abs(a - c0) - Math.abs(b - c0))[0]
+  const a = near(0)
+  const b = near(1)
+  const losX = a != null && b != null ? (a + b) / 2 : c0
+  const atLine = inner.filter(
+    (p) => Math.abs(p.at.x - losX) <= 2.2 && Math.abs(p.at.y - midY) <= 10,
+  )
+  const ballY = atLine.length ? median(atLine.map((p) => p.at.y)) : midY
+  // Defense: the colour with players far off the ball.
+  const far = (k: number) =>
+    labelled.filter((p) => p.team === k && Math.abs(p.at.x - losX) > 8.5).length
+  const lean = far(0) - far(1)
+  const lowTeam = bestO === 1 ? 0 : 1
+  // With no deep players either way, the colour with the deepest player is the defense.
+  const deepest = (k: number) =>
+    Math.max(0, ...labelled.filter((p) => p.team === k).map((p) => Math.abs(p.at.x - losX)))
+  const defense = lean !== 0 ? (lean > 0 ? 0 : 1) : deepest(0) >= deepest(1) ? 0 : 1
+  const direction: 1 | -1 = defense === lowTeam ? -1 : 1
+  const confidence = Math.min(1, 0.4 + (lean !== 0 ? 0.3 : 0) + (best / inner.length - 0.8) * 1.5)
+  return {
+    spot: { losX, ballY, direction },
+    offenseTeam: 1 - defense,
+    atLine: atLine.length,
+    confidence,
+  }
+}
+
 export function findSnapSpot(players: readonly SnapPlayer[]): FoundSnap | null {
+  const gap = byGap(players)
+  if (gap) return gap
   if (players.length < 10) return null
   const xs = players.map((p) => p.at.x)
   const midY = median(players.map((p) => p.at.y))

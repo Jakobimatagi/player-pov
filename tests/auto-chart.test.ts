@@ -256,4 +256,32 @@ describe('findSnapSpot', () => {
     const blind = findSnapSpot(players.map((p) => ({ at: p.at })))!
     expect(blind.spot.direction).toBe(-1)
   })
+
+  it('finds the gap between the teams when the defense crowds the box', async () => {
+    const { findSnapSpot } = await import('../src/vision/autoBall')
+    const los = 50
+    const ball = 26
+    // Gun, linemen half a yard off the ball; defense with a stacked box of six a few yards off.
+    const off = [
+      ...[-4, -2, 0, 2, 4].map((dy) => ({ x: los - 0.7, y: ball + dy })),
+      { x: los - 5, y: ball },
+      { x: los - 5, y: ball + 1.5 },
+      { x: los - 1, y: ball + 19 },
+      { x: los - 1, y: ball - 19 },
+      { x: los - 1, y: ball + 12 },
+      { x: los - 1, y: ball - 12 },
+    ]
+    const def = [
+      ...[-3, -1, 1, 3].map((dy) => ({ x: los + 1, y: ball + dy })),
+      ...[-4, -2, 0, 2, 4, 6].map((dy) => ({ x: los + 4.5, y: ball + dy })),
+      { x: los + 14, y: ball },
+    ]
+    const found = findSnapSpot([
+      ...off.map((at) => ({ at, team: 0 })),
+      ...def.map((at) => ({ at, team: 1 })),
+    ])!
+    expect(Math.abs(found.spot.losX - (los + 0.15))).toBeLessThan(0.6)
+    expect(found.spot.direction).toBe(1)
+    expect(found.offenseTeam).toBe(0)
+  })
 })

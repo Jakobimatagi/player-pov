@@ -71,13 +71,16 @@ export function specialTeams(
   spot: SnapSpot | null,
 ): SpecialTeams | null {
   if (players.length >= 8) {
-    // Kickoff: eight or more players in one line across the field, spread side line to side line.
+    // Kickoff: eight or more players in one line across the field, spread side line to side
+    // line and evenly, with no crowd anywhere along it (a scrimmage line has its linemen
+    // shoulder to shoulder).
     for (const p of players) {
       const inLine = players.filter((q) => Math.abs(q.x - p.x) <= 1.5)
-      if (inLine.length >= 8) {
-        const ys = inLine.map((q) => q.y)
-        if (Math.max(...ys) - Math.min(...ys) >= 35) return 'kickoff'
-      }
+      if (inLine.length < 8) continue
+      const ys = inLine.map((q) => q.y).sort((a, b) => a - b)
+      if (ys.at(-1)! - ys[0]! < 35) continue
+      const crowd = Math.max(...ys.map((y) => ys.filter((v) => v >= y && v < y + 5).length))
+      if (crowd <= 3) return 'kickoff'
     }
   }
   if (spot) {
@@ -168,4 +171,63 @@ export function mergeCrop<D extends { box: Box; score: number }>(
   // Nothing better found: keep what there was.
   if (added.length < coarse.filter((d) => inside(d.box)).length) return [...coarse]
   return [...kept, ...added]
+}
+
+/**
+ * Detections from close-ups (tiles of the frame at full size) merged with the whole frame's:
+ * every close-up box not cut by its tile's edge, then the whole frame's boxes that no close-up
+ * box overlaps. A whole-frame box holding two or more close-up players (linemen drawn as one)
+ * goes.
+ */
+export function mergeTiles<D extends { box: Box; score: number }>(
+  coarse: readonly D[],
+  tiles: readonly { rect: Box; dets: readonly D[] }[],
+): D[] {
+  const fine: D[] = []
+  for (const t of tiles) {
+    const r = t.rect
+    for (const d of t.dets) {
+      const b = d.box
+      const cut =
+        (b.x <= r.x + 1 && r.x > 0) ||
+        (b.y <= r.y + 1 && r.y > 0) ||
+        b.x + b.w >= r.x + r.w - 1 ||
+        b.y + b.h >= r.y + r.h - 1
+      if (d.score < 0.3 || cut) continue
+      fine.push(d)
+    }
+  }
+  // One box per player across overlapping tiles.
+  const kept: D[] = []
+  for (const d of [...fine].sort((a, b) => b.score - a.score)) {
+    if (!kept.some((k) => iou(k.box, d.box) > 0.45)) kept.push(d)
+  }
+  const centre = (b: Box) => ({ x: b.x + b.w / 2, y: b.y + b.h / 2 })
+  const holds = (outer: Box, inner: Box) => {
+    const c = centre(inner)
+    return c.x > outer.x && c.x < outer.x + outer.w && c.y > outer.y && c.y < outer.y + outer.h
+  }
+  for (const d of coarse) {
+    if (kept.some((k) => iou(k.box, d.box) > 0.3)) continue
+    if (kept.filter((k) => holds(d.box, k.box)).length >= 2) continue
+    kept.push(d)
+  }
+  return kept
+}
+
+/** Overlapping tiles covering `area`, each about `size` px on its long side. */
+export function tilesOver(area: Box, size: number, overlap = 0.2): Box[] {
+  const nx = Math.max(1, Math.ceil(area.w / (size * (1 - overlap))))
+  const ny = Math.max(1, Math.ceil(area.h / (size * (1 - overlap))))
+  const w = Math.min(area.w, Math.ceil(area.w / nx / (1 - overlap)))
+  const h = Math.min(area.h, Math.ceil(area.h / ny / (1 - overlap)))
+  const out: Box[] = []
+  for (let j = 0; j < ny; j++) {
+    for (let i = 0; i < nx; i++) {
+      const x = nx === 1 ? area.x : area.x + Math.round(((area.w - w) * i) / (nx - 1))
+      const y = ny === 1 ? area.y : area.y + Math.round(((area.h - h) * j) / (ny - 1))
+      out.push({ x, y, w, h })
+    }
+  }
+  return out
 }
