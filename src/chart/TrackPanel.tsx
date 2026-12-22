@@ -23,7 +23,14 @@ import {
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { loadClipTracks, saveClipTracks, type ChartMeta, type StoredAuto } from '../data/clipTracks'
-import { autoPlay, NeedsTap, type AutoPlay, type TeamColors } from '../film/autoPlay'
+import {
+  autoPlay,
+  NeedsTap,
+  SkipPlay,
+  SNAP_SEARCH_SECONDS,
+  type AutoPlay,
+  type TeamColors,
+} from '../film/autoPlay'
 import { AutoChartCard } from './AutoChartCard'
 import { corrected, playerName } from './autoChartLabels'
 import { autoChart } from '../vision/autoChart'
@@ -78,9 +85,6 @@ type Step =
 
 /** The last calibration accepted per camera angle in this tab: the next clip starts from it. */
 const lastCalibration = new Map<string, Mat3>()
-
-/** Seconds of the clip searched for the snap (a Hudl clip starts just before it). */
-const SNAP_SEARCH_SECONDS = 4
 
 /** Players found in a frame, in field yards. */
 function playersInYards(H: Mat3, frame: FrameDetections | null): Point[] {
@@ -159,6 +163,7 @@ export function useClipTracking({
   onSnap,
   auto,
   colors,
+  defaultHashRule,
 }: {
   clip: ChartClip
   media: ClipMedia | null
@@ -176,9 +181,11 @@ export function useClipTracking({
   auto?: AutoStatus | undefined
   /** The game's jersey colours, from when it was loaded. */
   colors?: TeamColors | null
+  /** The game's hash marks, from when it was loaded. */
+  defaultHashRule?: HashRule
 }): ClipTracking {
   const [step, setStep] = useState<Step>('idle')
-  const [hashRule, setHashRule] = useState<HashRule>('NFHS')
+  const [hashRule, setHashRule] = useState<HashRule>(defaultHashRule ?? 'NFHS')
   const [cal, setCal] = useState(() => initialCalibration())
   const [calibration, setCalibration] = useState<{ H: Mat3; angle: string } | null>(null)
   const [direction, setDirection] = useState<1 | -1>(1)
@@ -557,6 +564,7 @@ export function useClipTracking({
   function adopt(run: AutoPlay, saved: StoredAuto) {
     const H = run.H0
     const angle = media?.angle ?? 'Wide'
+    setHashRule(run.hashRule)
     lastCalibration.set(angle, H)
     setCalibration({ H, angle })
     setSnap(run.spot)
@@ -603,6 +611,7 @@ export function useClipTracking({
         calibration?.angle === media.angle ? calibration.H : lastCalibration.get(media.angle)
       const run = await autoPlay({
         frames: sampleFrames(blob, { signal: controller.signal }),
+        reopen: () => sampleFrames(blob, { signal: controller.signal }),
         detector: d,
         cfg,
         colors: colors ?? null,
@@ -617,6 +626,9 @@ export function useClipTracking({
     } catch (err) {
       if (err instanceof DOMException && err.name === 'AbortError') {
         setStep('idle')
+      } else if (err instanceof SkipPlay) {
+        setStep('idle')
+        setNotice(err.message)
       } else if (err instanceof NeedsTap) {
         setAutoSaved({
           chart: null,

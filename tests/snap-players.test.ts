@@ -1,0 +1,62 @@
+import { describe, expect, it } from 'vitest'
+import { isReferee, mergeCrop, missingLinemen, specialTeams } from '../src/vision/snapPlayers'
+
+function shirt(stripe: boolean) {
+  const w = 20
+  const h = 40
+  const data = new Uint8ClampedArray(w * h * 4)
+  for (let y = 0; y < h; y++)
+    for (let x = 0; x < w; x++) {
+      const v = stripe ? (Math.floor(x / 2) % 2 ? 240 : 20) : 200
+      const i = (y * w + x) * 4
+      data[i] = data[i + 1] = data[i + 2] = v
+      data[i + 3] = 255
+    }
+  return { img: { width: w, height: h, data }, box: { x: 0, y: 0, w, h } }
+}
+
+describe('snap players', () => {
+  it('spots a referee by his stripes', () => {
+    const a = shirt(true)
+    const b = shirt(false)
+    expect(isReferee(a.img, a.box)).toBe(true)
+    expect(isReferee(b.img, b.box)).toBe(false)
+  })
+
+  it('knows a kickoff and a punt', () => {
+    const kick = Array.from({ length: 10 }, (_, i) => ({ x: 35, y: 3 + i * 5 }))
+    expect(specialTeams(kick, null)).toBe('kickoff')
+    const spot = { losX: 40, ballY: 26, direction: 1 as const }
+    const punt = [...[-4, -2, 0, 2, 4].map((dy) => ({ x: 39.4, y: 26 + dy })), { x: 26, y: 26 }]
+    expect(specialTeams(punt, spot)).toBe('punt or field goal')
+    const gun = [...[-4, -2, 0, 2, 4].map((dy) => ({ x: 39.4, y: 26 + dy })), { x: 35, y: 26 }]
+    expect(specialTeams(gun, spot)).toBeNull()
+  })
+
+  it('fills the linemen the detector merged', () => {
+    const spot = { losX: 40, ballY: 26, direction: 1 as const }
+    // Guard and tackle on the right came out as one box.
+    const seen = [
+      { x: 39.4, y: 28.8 },
+      { x: 39.4, y: 27.4 },
+      { x: 39.4, y: 26 },
+      { x: 39.4, y: 23.9 },
+    ]
+    const fill = missingLinemen(seen, spot).map((m) => m.pos)
+    expect(fill).toHaveLength(1)
+    expect(['RG', 'RT']).toContain(fill[0])
+  })
+
+  it('takes the closer look at the line when it found more players', () => {
+    const crop = { x: 100, y: 100, w: 100, h: 60 }
+    const coarse = [
+      { box: { x: 120, y: 110, w: 30, h: 40 }, score: 0.8 },
+      { box: { x: 10, y: 10, w: 10, h: 20 }, score: 0.9 },
+    ]
+    const fine = [
+      { box: { x: 120, y: 110, w: 14, h: 40 }, score: 0.7 },
+      { box: { x: 135, y: 110, w: 14, h: 40 }, score: 0.6 },
+    ]
+    expect(mergeCrop(coarse, fine, crop)).toHaveLength(3)
+  })
+})

@@ -7,7 +7,14 @@
 import { useEffect, useRef, useState } from 'react'
 import { saveClipTracks, type StoredAuto } from '../data/clipTracks'
 import type { ExportFile } from '../film/exportFiles'
-import { autoPlay, hexColor, NeedsTap, type AutoPlay, type TeamColors } from '../film/autoPlay'
+import {
+  autoPlay,
+  hexColor,
+  NeedsTap,
+  SkipPlay,
+  type AutoPlay,
+  type TeamColors,
+} from '../film/autoPlay'
 import { loadGameColors } from '../film/gameColors'
 import type { FieldConfig } from '../field/fieldConfig'
 import type { Mat3 } from '../vision/calibrate'
@@ -20,6 +27,7 @@ export type AutoStatus =
   | { state: 'running'; t: number }
   | { state: 'done'; run: AutoPlay; saved: StoredAuto }
   | { state: 'needs'; saved: StoredAuto; message: string }
+  | { state: 'skipped'; message: string }
   | { state: 'failed'; message: string }
 
 const message = (err: unknown, fallback: string) => (err instanceof Error ? err.message : fallback)
@@ -96,6 +104,7 @@ export function useAutoCharting({
           const blob = await file.open()
           const run = await autoPlay({
             frames: sampleFrames(blob, { signal: controller.signal }),
+            reopen: () => sampleFrames(blob, { signal: controller.signal }),
             detector,
             cfg,
             colors,
@@ -123,6 +132,10 @@ export function useAutoCharting({
           set(c.id, { state: 'done', run, saved })
         } catch (err) {
           if (err instanceof DOMException && err.name === 'AbortError') break
+          if (err instanceof SkipPlay) {
+            set(c.id, { state: 'skipped', message: err.message })
+            continue
+          }
           if (err instanceof NeedsTap) {
             const saved: StoredAuto = {
               chart: null,

@@ -22,6 +22,8 @@ import { fieldConfig } from '../field/fieldConfig'
 import { useAutoCharting, teamColors, type AutoStatus } from './useAutoCharting'
 import type { TeamColors } from '../film/autoPlay'
 import { autoResultsFile } from './autoResults'
+import { loadGameColors } from '../film/gameColors'
+import type { HashRule } from '../field/fieldConfig'
 import { cn } from '@/lib/utils'
 import { CoachLayout } from '../app/CoachLayout'
 import { getAuthSnap, startAuth, subscribeAuth } from '../auth/session'
@@ -155,7 +157,8 @@ export function ChartPage() {
     () => (files ? matchExportFiles(clips, files) : new Map<string, ExportFile>()),
     [clips, files],
   )
-  const cfg = useMemo(() => fieldConfig('NFHS'), [])
+  const hashRule = useMemo(() => loadGameColors(gameId)?.hashRule ?? 'NFHS', [gameId])
+  const cfg = useMemo(() => fieldConfig(hashRule), [hashRule])
   const colors = useMemo(() => teamColors(gameId), [gameId])
   const autoRun = useAutoCharting({
     filmId: gameId,
@@ -170,6 +173,7 @@ export function ChartPage() {
   })
   const autoDone = [...autoRun.status.values()].filter((v) => v.state === 'done').length
   const autoNeeds = [...autoRun.status.values()].filter((v) => v.state === 'needs').length
+  const autoSkipped = [...autoRun.status.values()].filter((v) => v.state === 'skipped').length
 
   function saveAutoResults() {
     const blob = new Blob(
@@ -349,6 +353,7 @@ export function ChartPage() {
                 {autoRun.status.size > 0 ? (
                   <p className="text-xs text-muted-foreground tabular-nums" role="status">
                     {autoDone} charted with no taps · {autoNeeds} need a tap
+                    {autoSkipped ? ` · ${autoSkipped} special teams skipped` : ''}
                   </p>
                 ) : (
                   <p className="text-xs text-muted-foreground">
@@ -497,6 +502,7 @@ export function ChartPage() {
               onCharted={(playId) => updateClip(clip.id, { playId })}
               auto={autoRun.status.get(clip.id)}
               colors={colors}
+              hashRule={hashRule}
               onTapsRecorded={() => setTaps(tapStats(readTapLog()))}
             />
           )}
@@ -525,6 +531,7 @@ function ClipWorkspace({
   onTapsRecorded,
   auto,
   colors,
+  hashRule,
 }: {
   clip: ChartClip
   /** The local file per angle, or null until the export is opened. */
@@ -541,6 +548,7 @@ function ClipWorkspace({
   onTapsRecorded: () => void
   auto?: AutoStatus | undefined
   colors?: TeamColors | null
+  hashRule: HashRule
 }) {
   const controls = useRef<ClipControls | null>(null)
   // Every press while charting this clip, for the taps-per-play measure (#106).
@@ -563,6 +571,7 @@ function ClipWorkspace({
     onSnap: (ms) => onSnap(ms),
     auto,
     colors: colors ?? null,
+    defaultHashRule: hashRule,
   })
 
   return (
@@ -626,6 +635,7 @@ function AutoBadge({ status }: { status: AutoStatus | undefined }) {
   if (status == null) return null
   if (status.state === 'running' || status.state === 'queued')
     return <Loader2 className="size-4 animate-spin text-muted-foreground" aria-label="Charting" />
+  if (status.state === 'skipped') return <span className="text-xs text-muted-foreground">Kick</span>
   if (status.state === 'done')
     return <Sparkles className="size-4 text-primary" aria-label="Charted for you, check it" />
   return <CircleAlert className="size-4 text-amber-600" aria-label="Needs a tap" />

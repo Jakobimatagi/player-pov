@@ -11,17 +11,26 @@
  */
 
 import type { FieldConfig } from '../field/fieldConfig'
-import { autoCalibrate } from '../vision/autoCalibrate'
+import { autoCalibrateAnyRule } from '../vision/autoCalibrate'
+import { fieldConfig, type HashRule } from '../field/fieldConfig'
+import {
+  isReferee,
+  mergeCrop,
+  missingLinemen,
+  specialTeams,
+  type SpecialTeams,
+} from '../vision/snapPlayers'
 import { autoChart, assignRoles, type AutoChart } from '../vision/autoChart'
 import { findSnapSpot } from '../vision/autoBall'
 import { findSnap } from '../vision/autoSnap'
-import { project, type Mat3, type Point } from '../vision/calibrate'
+import { invert as invertH, project, type Mat3, type Point } from '../vision/calibrate'
 import type { SampledFrame } from '../vision/decode'
 import { FieldFollower } from '../vision/fieldFollow'
 import { proposeCalibration } from '../vision/lineSnap'
 import type { SnapSpot } from '../vision/seed'
 import {
   footPoint,
+  LINEMEN_ON_TEMPLATE,
   track,
   type FrameDetections,
   type SeedPlayer,
@@ -47,6 +56,14 @@ export class NeedsTap extends Error {
   }
 }
 
+/** A kickoff, punt or field goal: not charted. */
+export class SkipPlay extends Error {
+  override name = 'SkipPlay'
+  constructor(readonly kind: SpecialTeams) {
+    super(`Looks like a ${kind}; special teams plays aren't charted.`)
+  }
+}
+
 export interface TeamColors {
   ours: Rgb
   theirs: Rgb
@@ -69,8 +86,13 @@ export interface AutoPlayInput {
   snapT?: number | null
   /** The last field fit for this camera (full-size pixels): tried before reading the paint. */
   previousH?: Mat3 | null
-  /** Seconds of the clip searched for the snap. Default 4. */
+  /** Seconds of the clip searched for the snap. Default 9 (some clips start well before it). */
   snapSearch?: number
+  /**
+   * Read the clip again from the start: used to take the snap frame at full size, for a closer
+   * look at the line and to see referees' stripes. Without it the run works from the small copy.
+   */
+  reopen?: () => AsyncIterable<SampledFrame>
   onProgress?: (t: number) => void
 }
 
@@ -88,10 +110,17 @@ export interface AutoPlay {
   oursOn: 'offense' | 'defense' | null
   steps: Record<AutoStep, StepSource>
   notes: string[]
+  /** The hash rule the field fit settled on. */
+  hashRule: HashRule
 }
 
 /** Width the field is read at: enough for the paint, quick to scan. */
 const FIT_WIDTH = 640
+
+/** Seconds searched for the snap: coaches' clips often hold 5 or 6 seconds before it. */
+export const SNAP_SEARCH_SECONDS = 9
+
+const RULE_NAME: Record<HashRule, string> = { NFHS: 'high school', NCAA: 'college', NFL: 'NFL' }
 
 const colorDist = (a: Rgb, b: Rgb) => (a.r - b.r) ** 2 + (a.g - b.g) ** 2 + (a.b - b.b) ** 2
 
@@ -141,7 +170,7 @@ export function positionsFor(
 
 export async function autoPlay(input: AutoPlayInput): Promise<AutoPlay> {
   const { cfg } = input
-  const search = input.snapSearch ?? 4
+  const search = input.snapSearch ?? SNAP_SEARCH_SECONDS
   const notes: string[] = []
   const steps: Record<AutoStep, StepSource> = {
     snap: 'film',
@@ -158,6 +187,7 @@ export async function autoPlay(input: AutoPlayInput): Promise<AutoPlay> {
   let canvas: OffscreenCanvas | null = null
   let s = 1
   let tries = 0
+  let rule: HashRule = cfg.hashRule
   for await (const f of input.frames) {
     s = Math.min(1, FIT_WIDTH / f.width)
     const w = Math.round(f.width * s)
@@ -184,14 +214,20 @@ export async function autoPlay(input: AutoPlayInput): Promise<AutoPlay> {
           }
         }
         if (!found) {
-          const a = autoCalibrate(img, cfg)
+          const a = autoCalibrateAnyRule(img, cfg.hashRule)
           if (a) {
             found = a.H
             steps.field = 'film'
+            if (a.rule !== cfg.hashRule) {
+              rule = a.rule
+              notes.push(
+                `The paint fits ${RULE_NAME[a.rule]} hashes better than ${RULE_NAME[cfg.hashRule]}, so it used those.`,
+              )
+            }
           }
         }
         if (found) {
-          follower = new FieldFollower(found, { cfg })
+          follower = new FieldFollower(found, { cfg: fieldConfig(rule) })
           H = fullSizeH(found, s)
         }
       }
@@ -230,41 +266,135 @@ export async function autoPlay(input: AutoPlayInput): Promise<AutoPlay> {
   const H0 = Hs[idx]!
   const snapFrame = frames[idx]!
 
-  // Players at the snap, in yards, with their jersey colours.
-  const found = snapFrame.detections
-    .map((d, k) => ({ d, k, at: project(H0, footPoint(d)) }))
-    .filter(
-      ({ d, at }) =>
-        d.score >= 0.3 &&
-        Number.isFinite(at.x) &&
-        Number.isFinite(at.y) &&
-        at.y > -3 &&
-        at.y < 56.3,
+  // The snap frame at full size, when the clip can be read again: a closer look at the line
+  // (the detector draws shoulder-to-shoulder linemen as one box) and referees' stripes.
+  let full: { img: ImageData; frame: VideoFrame | ImageBitmap } | null = null
+  if (input.reopen) {
+    try {
+      for await (const f of input.reopen()) {
+        if (f.t < snapFrame.t - 0.03) {
+          f.frame.close()
+          continue
+        }
+        const c = new OffscreenCanvas(f.width, f.height)
+        const ctx = c.getContext('2d', { willReadFrequently: true })
+        if (ctx) {
+          ctx.drawImage(f.frame, 0, 0)
+          full = { img: ctx.getImageData(0, 0, f.width, f.height), frame: f.frame }
+        } else f.frame.close()
+        break
+      }
+    } catch {
+      full = null
+    }
+  }
+
+  type Det = FrameDetections['detections'][number]
+  const onField = (d: Det) => {
+    const at = project(H0, footPoint(d))
+    return (
+      d.score >= 0.3 && Number.isFinite(at.x) && Number.isFinite(at.y) && at.y > -3 && at.y < 56.3
     )
-    .sort((a, b) => b.d.score - a.d.score)
-    .slice(0, 24)
-  if (found.length < 10) {
-    throw new NeedsTap('players', `Only ${found.length} players were found at the snap.`, {
+  }
+  let dets: Det[] = snapFrame.detections.filter(onField)
+  const refs = full ? dets.filter((d) => isReferee(full!.img, d.box)) : []
+  dets = dets.filter((d) => !refs.includes(d))
+  if (refs.length) notes.push(`${refs.length} referee${refs.length === 1 ? '' : 's'} left out.`)
+
+  const colorOf = (d: Det, k: number): Rgb | null =>
+    full
+      ? jerseyColor(full.img, d.box)
+      : (colors[idx]?.[snapFrame.detections.indexOf(d)] ?? colors[idx]?.[k] ?? null)
+  const teamsFor = (list: readonly Det[]) => {
+    const jersey = list.map((d, k) => colorOf(d, k))
+    if (input.colors) {
+      const { ours, theirs } = input.colors
+      return jersey.map((c) =>
+        c == null ? -1 : colorDist(c, ours) <= colorDist(c, theirs) ? 0 : 1,
+      )
+    }
+    return splitTeams(jersey.map((c) => c ?? { r: 128, g: 128, b: 128 }))
+  }
+  const ballFor = (list: readonly Det[], teams: readonly number[]) =>
+    findSnapSpot(
+      list.map((d, i) => ({
+        at: project(H0, footPoint(d)),
+        ...(teams[i]! >= 0 ? { team: teams[i]! } : {}),
+      })),
+    )
+
+  const firstAt = dets.map((d) => project(H0, footPoint(d)))
+  const kickEarly = specialTeams(firstAt, null)
+  if (kickEarly) {
+    full?.frame.close()
+    throw new SkipPlay(kickEarly)
+  }
+  let teams = teamsFor(dets)
+  let ball = ballFor(dets, teams)
+
+  // Closer look at the line: run the detector again on a full-size crop around it.
+  if (full && ball && typeof createImageBitmap !== 'undefined') {
+    const G = invertH(H0)
+    const corners = [
+      { x: ball.spot.losX - 4, y: ball.spot.ballY - 9 },
+      { x: ball.spot.losX + 4, y: ball.spot.ballY - 9 },
+      { x: ball.spot.losX - 4, y: ball.spot.ballY + 9 },
+      { x: ball.spot.losX + 4, y: ball.spot.ballY + 9 },
+    ].map((p) => project(G, p))
+    const fw = full.img.width
+    const fh = full.img.height
+    const x0 = Math.max(0, Math.floor(Math.min(...corners.map((p) => p.x))))
+    const x1 = Math.min(fw, Math.ceil(Math.max(...corners.map((p) => p.x))))
+    // Players stand up from their feet: take room above the line's far edge.
+    const yFeet0 = Math.min(...corners.map((p) => p.y))
+    const yFeet1 = Math.max(...corners.map((p) => p.y))
+    const y0 = Math.max(0, Math.floor(yFeet0 - (yFeet1 - yFeet0) * 0.8 - 20))
+    const y1 = Math.min(fh, Math.ceil(yFeet1 + 4))
+    if (x1 - x0 > 40 && y1 - y0 > 40 && x1 - x0 < fw * 0.9) {
+      try {
+        const crop = { x: x0, y: y0, w: x1 - x0, h: y1 - y0 }
+        const bitmap = await createImageBitmap(full.frame, crop.x, crop.y, crop.w, crop.h)
+        const { result } = await input.detector.detect(bitmap, { frameIndex: -1, t: snapFrame.t })
+        const fine = result.detections.map((d) => ({
+          ...d,
+          box: { x: d.box.x + crop.x, y: d.box.y + crop.y, w: d.box.w, h: d.box.h },
+          ...(d.foot ? { foot: { x: d.foot.x + crop.x, y: d.foot.y + crop.y } } : {}),
+        }))
+        const merged = mergeCrop(
+          dets,
+          fine.filter((d) => !isReferee(full!.img, d.box)),
+          crop,
+        ).filter(onField)
+        if (merged.length > dets.length) {
+          notes.push(`A closer look at the line found ${merged.length - dets.length} more players.`)
+          dets = merged
+          teams = teamsFor(dets)
+          ball = ballFor(dets, teams) ?? ball
+        }
+      } catch {
+        // The closer look is a bonus; carry on with what was found.
+      }
+    }
+  }
+  full?.frame.close()
+
+  if (dets.length < 10) {
+    throw new NeedsTap('players', `Only ${dets.length} players were found at the snap.`, {
       snapT,
       H0,
     })
   }
-  const jersey = found.map(({ k }) => colors[idx]?.[k] ?? null)
-  let teams: number[]
-  if (input.colors) {
-    const { ours, theirs } = input.colors
-    teams = jersey.map((c) => (c == null ? -1 : colorDist(c, ours) <= colorDist(c, theirs) ? 0 : 1))
-  } else {
-    teams = splitTeams(jersey.map((c) => c ?? { r: 128, g: 128, b: 128 }))
-  }
-
-  const ball = findSnapSpot(
-    found.map(({ at }, i) => ({ at, ...(teams[i]! >= 0 ? { team: teams[i]! } : {}) })),
-  )
   if (ball == null)
     throw new NeedsTap('ball', 'The line of scrimmage could not be found.', { snapT, H0 })
+  const found = dets.map((d) => ({ d, at: project(H0, footPoint(d)) })).slice(0, 26)
+  teams = teams.slice(0, found.length)
   const spot = ball.spot
   if (ball.confidence < 0.5) notes.push('Which way the offense went was a close call.')
+  const kick = specialTeams(
+    found.map((f) => f.at),
+    spot,
+  )
+  if (kick) throw new SkipPlay(kick)
 
   // Offense and defense: by colour when it settled it, else by side of the line.
   const offenseColor = ball.offenseTeam
@@ -281,6 +411,16 @@ export async function autoPlay(input: AutoPlayInput): Promise<AutoPlay> {
     position: positions.get(p.id) ?? (p.team === 'offense' ? 'WR' : 'CB'),
     at: p.at,
   }))
+  // Linemen the detector merged: fill them at their usual splits. Linemen are held to their
+  // spots while tracking anyway, since their boxes merge in the pile.
+  const fill = missingLinemen(
+    seeds.filter((p) => p.team === 'offense').map((p) => p.at),
+    spot,
+  )
+  fill.forEach((m, i) =>
+    seeds.push({ id: `ol${i + 1}`, team: 'offense', position: m.pos, at: m.at }),
+  )
+  if (fill.length) notes.push(`${fill.length} offensive linemen filled in at their usual splits.`)
   let oursOn: AutoPlay['oursOn'] = null
   if (input.colors && offenseColor != null) oursOn = offenseColor === 0 ? 'offense' : 'defense'
   else if (input.colors) steps.teams = 'coach'
@@ -295,7 +435,10 @@ export async function autoPlay(input: AutoPlayInput): Promise<AutoPlay> {
         .find((x) => x != null) ??
       H0,
   )
-  const tracks = track((_f, i) => afterH[i]!, seeds, after, { snapT: snapFrame.t })
+  const tracks = track((_f, i) => afterH[i]!, seeds, after, {
+    snapT: snapFrame.t,
+    modes: LINEMEN_ON_TEMPLATE,
+  })
   const chart = autoChart(tracks, spot)
   if (chart == null) notes.push('Too few offensive players were tracked to name the formation.')
 
@@ -310,5 +453,6 @@ export async function autoPlay(input: AutoPlayInput): Promise<AutoPlay> {
     oursOn,
     steps,
     notes,
+    hashRule: rule,
   }
 }

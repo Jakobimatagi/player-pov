@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { fieldConfig } from '../src/field/fieldConfig'
 import { invert, project, projectW, type Mat3, type Point } from '../src/vision/calibrate'
-import { autoCalibrate } from '../src/vision/autoCalibrate'
+import { autoCalibrate, autoCalibrateAnyRule } from '../src/vision/autoCalibrate'
 import { syntheticPlay, type SimFrame } from './support/syntheticFilm'
 
 const cfg = fieldConfig('NFHS')
@@ -52,6 +52,16 @@ describe('autoCalibrate', () => {
       expect(fitted).toBeGreaterThanOrEqual(frames.length - 1)
     })
   }
+
+  it('tells college hashes from high school ones when a sideline is in view', () => {
+    for (const truth of ['NCAA', 'NFHS'] as const) {
+      const f = [
+        ...syntheticPlay({ cfg: fieldConfig(truth), width: 640, height: 360, fps: 1, seconds: 0 }),
+      ][0]!
+      expect(autoCalibrateAnyRule(f.img, 'NFHS')?.rule).toBe(truth)
+      expect(autoCalibrateAnyRule(f.img, 'NCAA')?.rule).toBe(truth)
+    }
+  })
 
   it('gives up on a frame with no field', () => {
     const img = { width: 64, height: 36, data: new Uint8ClampedArray(64 * 36 * 4).fill(40) }

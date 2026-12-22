@@ -17,8 +17,16 @@
  * the chart may not. The refit in `fieldFollow.ts` then polishes the solve.
  */
 
-import { calibrate, residuals, type Correspondence, type Mat3, type Point } from './calibrate'
-import type { FieldConfig } from '../field/fieldConfig'
+import {
+  calibrate,
+  invert,
+  multiply,
+  residuals,
+  type Correspondence,
+  type Mat3,
+  type Point,
+} from './calibrate'
+import { fieldConfig, HASH_Y, type FieldConfig, type HashRule } from '../field/fieldConfig'
 import { refitField } from './fieldFollow'
 import type { Pixels } from './lineSnap'
 
@@ -31,6 +39,10 @@ export interface AutoCalibration {
   ticks: number
   /** Worst residual of the crossings, yards. */
   maxResidual: number
+  /** Paint samples the polished fit agrees with. */
+  inliers: number
+  /** The hash rule the fit assumed. */
+  rule: HashRule
 }
 
 /** Field x given to the leftmost yard line found (any multiple of 5 would do). */
@@ -130,11 +142,11 @@ export function yardLines(
   const maxRho = Math.hypot(width, bottom + 1)
   const bins = Math.ceil((2 * maxRho) / RHO) + 1
   const acc = new Int32Array(ANGLES * bins)
-  // Steep lines only: normal within 55° of horizontal.
+  // Steep lines only: normal within 70° of horizontal.
   const angles: number[] = []
   for (let a = 0; a < ANGLES; a++) {
     const th = (a * Math.PI) / ANGLES
-    if (th <= (55 * Math.PI) / 180 || th >= (125 * Math.PI) / 180) angles.push(a)
+    if (th <= (70 * Math.PI) / 180 || th >= (110 * Math.PI) / 180) angles.push(a)
   }
   const cos = Array.from({ length: ANGLES }, (_, a) => Math.cos((a * Math.PI) / ANGLES))
   const sin = Array.from({ length: ANGLES }, (_, a) => Math.sin((a * Math.PI) / ANGLES))
@@ -148,7 +160,7 @@ export function yardLines(
   const rows = bottom - top + 1
   const minVotes = Math.max(20, (rows * 0.2) / step)
   const found: Line[] = []
-  for (let n = 0; n < 16; n++) {
+  for (let n = 0; n < 32; n++) {
     let best = -1
     let votes = 0
     for (const a of angles) {
@@ -188,39 +200,99 @@ export function yardLines(
   return found
 }
 
-/** The longest run of lines, left to right, spaced evenly enough to be every 5 yards. */
-export function evenRun(lines: readonly Line[], top: number, bottom: number): Line[] {
+/**
+ * The yard lines among the lines found, left to right, one every 5 yards with none skipped.
+ *
+ * Jerseys, numbers and logos also make lines, so neighbours can't be trusted to be 5 yards
+ * apart. Yard lines share one pattern a camera can't break: as homogeneous lines, line k is
+ * A + k·B (up to scale). Every three lines propose a pattern; the one that explains the most
+ * paint wins, and loses credit for each yard line it says should be in view but wasn't found.
+ * A line missed inside the run is filled in from the pattern.
+ */
+export function evenRun(
+  lines: readonly Line[],
+  top: number,
+  bottom: number,
+  width = Infinity,
+): Line[] {
   const mid = (top + bottom) / 2
   const sorted = [...lines].sort((a, b) => xAt(a, mid) - xAt(b, mid))
-  // Drop near-duplicates (both edges of one wide line).
-  const uniq: Line[] = []
-  for (const l of sorted) {
-    const prev = uniq.at(-1)
-    if (prev && Math.abs(xAt(l, mid) - xAt(prev, mid)) < 6) {
-      if (l.cover > prev.cover) uniq[uniq.length - 1] = l
-    } else uniq.push(l)
-  }
-  // Two neighbours must not cross on the field.
-  const crosses = (a: Line, b: Line) =>
-    Math.sign(xAt(b, top) - xAt(a, top)) !== Math.sign(xAt(b, bottom) - xAt(a, bottom))
-  let best: Line[] = uniq.slice(0, 1)
-  for (let i = 0; i < uniq.length; i++) {
-    const run = [uniq[i]!]
-    for (let j = i + 1; j < uniq.length; j++) {
-      const a = run.at(-1)!
-      const b = uniq[j]!
-      if (crosses(a, b)) break
-      const gap = xAt(b, mid) - xAt(a, mid)
-      if (run.length >= 2) {
-        const prev = xAt(a, mid) - xAt(run.at(-2)!, mid)
-        const r = gap / prev
-        if (r < 0.6 || r > 1.7) break
+  const rows = [top + (bottom - top) * 0.15, mid, bottom - (bottom - top) * 0.15]
+  const xs = sorted.map((l) => rows.map((y) => xAt(l, y)))
+  type V = [number, number, number]
+  const vec = (l: Line): V => [l.nx, l.ny, -l.rho]
+  const cross = (a: V, b: V): V => [
+    a[1] * b[2] - a[2] * b[1],
+    a[2] * b[0] - a[0] * b[2],
+    a[0] * b[1] - a[1] * b[0],
+  ]
+  const dot = (a: V, b: V) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+  const tol = Number.isFinite(width) ? Math.max(3, width / 128) : 4
+  let best: { score: number; run: Line[] } = { score: 0, run: [] }
+  for (let i = 0; i < sorted.length; i++) {
+    for (let j = i + 1; j < sorted.length; j++) {
+      if (xs[j]![1]! - xs[i]![1]! < 8) continue
+      for (let m = j + 1; m < sorted.length; m++) {
+        if (xs[m]![1]! - xs[j]![1]! < 8) continue
+        const [a, b, c] = [vec(sorted[i]!), vec(sorted[j]!), vec(sorted[m]!)]
+        for (const [kb, kc] of [
+          [1, 2],
+          [1, 3],
+          [2, 3],
+        ] as const) {
+          // Line kc ∝ (kb − kc)·a + kc·λ·b, for the λ that puts it on c.
+          const ac = cross(a, c)
+          const bc = cross(b, c)
+          const lambda = (((kc - kb) / kc) * dot(ac, bc)) / dot(bc, bc)
+          if (!Number.isFinite(lambda) || lambda <= 0) continue
+          const step = a.map((v, q) => (lambda * b[q]! - v) / kb) as V
+          const at = (k: number): V => a.map((v, q) => v + k * step[q]!) as V
+          const xOf = (k: number) => {
+            const l = at(k)
+            return rows.map((y) => -(l[1] * y + l[2]) / l[0])
+          }
+          const hit = new Map<number, Line>()
+          let score = 0
+          let missing = 0
+          for (const dir of [1, -1]) {
+            let last = xOf(dir === 1 ? -1 : 0)
+            for (let k = dir === 1 ? 0 : -1; Math.abs(k) <= 24; k += dir) {
+              const x = xOf(k)
+              // Past the horizon the order flips; lines closer than this can't be told apart.
+              if (x.some((v, q) => !Number.isFinite(v) || dir * (v - last[q]!) < 5)) break
+              last = x
+              if (x[1]! < -width * 0.1 || x[1]! > width * 1.1) break
+              let found: Line | null = null
+              sorted.forEach((l, q) => {
+                if (xs[q]!.every((v, r) => Math.abs(v - x[r]!) <= tol)) {
+                  if (found == null || l.cover > found.cover) found = l
+                }
+              })
+              if (found) {
+                hit.set(k, found)
+                score += (found as Line).cover
+              } else if (x[1]! > width * 0.08 && x[1]! < width * 0.92) missing++
+            }
+          }
+          score -= 0.5 * missing
+          if (hit.size < 3 || score <= best.score) continue
+          const ks = [...hit.keys()].sort((p, q) => p - q)
+          const run: Line[] = []
+          for (let k = ks[0]!; k <= ks.at(-1)!; k++) {
+            const seen = hit.get(k)
+            if (seen) run.push(seen)
+            else {
+              const l = at(k)
+              const n = Math.hypot(l[0], l[1])
+              run.push({ nx: l[0] / n, ny: l[1] / n, rho: -l[2] / n, cover: 0, halfWidth: 1.5 })
+            }
+          }
+          best = { score, run }
+        }
       }
-      run.push(b)
     }
-    if (run.length > best.length) best = run
   }
-  return best
+  return best.run
 }
 
 interface Row {
@@ -407,6 +479,40 @@ function crossing(l: Line, r: Row): Point | null {
   return { x: (l.rho * r.ny - l.ny * r.rho) / det, y: (l.nx * r.rho - l.rho * r.nx) / det }
 }
 
+/**
+ * Which hash marks the field really has, from a fit made with `cfg`. A fit with the wrong rule
+ * still lands on the paint, but stretches the field side to side, which no real camera does: with
+ * square pixels and the lens centred, a yard across must be as long as a yard upfield. That
+ * gives the true gap between the hashes. Null when the view doesn't settle it.
+ */
+export function hashRuleFromFit(
+  H: Mat3,
+  cfg: FieldConfig,
+  width: number,
+  height: number,
+): HashRule | null {
+  let G: Mat3
+  try {
+    G = multiply([1, 0, -width / 2, 0, 1, -height / 2, 0, 0, 1], invert(H))
+  } catch {
+    return null
+  }
+  const [a, b, , c, d, , e, f] = G
+  // Upfield and across are at right angles on the ground: that fixes the focal length.
+  const f2 = -(a * b + c * d) / (e * f)
+  if (!Number.isFinite(f2) || f2 < (width / 2) ** 2) return null
+  // A camera nearly square to the field (turned under 10°) can't tell a longer lens from a wider
+  // field, so it settles nothing.
+  if ((e * e) / ((a * a + c * c) / f2 + e * e) < 0.03) return null
+  const scale = Math.sqrt(((b * b + d * d) / f2 + f * f) / ((a * a + c * c) / f2 + e * e))
+  const gap = (cfg.hashY[1] - cfg.hashY[0]) * scale
+  for (const rule of Object.keys(HASH_Y) as HashRule[]) {
+    const want = HASH_Y[rule][1] - HASH_Y[rule][0]
+    if (Math.abs(gap / want - 1) < 0.13) return rule
+  }
+  return null
+}
+
 /** Fit the field to one frame with no taps. Null when the paint doesn't pin it down. */
 export function autoCalibrate(img: Pixels, cfg: FieldConfig): AutoCalibration | null {
   const field = fieldRows(img)
@@ -416,8 +522,10 @@ export function autoCalibrate(img: Pixels, cfg: FieldConfig): AutoCalibration | 
     yardLines(paint, field.top, field.bottom, img.width),
     field.top,
     field.bottom,
+    img.width,
   )
-  if (lines.length < 2) return null
+  // Two lines and two hash rows are four points, which always fit perfectly: no check at all.
+  if (lines.length < 3) return null
   const bits = paintBitmap(paint, img.width, img.height)
   const rows = hashRows(tickCentres(paint, lines, img.width), lines, {
     bits,
@@ -446,11 +554,43 @@ export function autoCalibrate(img: Pixels, cfg: FieldConfig): AutoCalibration | 
   }
   const maxResidual = Math.max(...residuals(H, pairs))
   if (!(maxResidual < 0.75)) return null
+  // The paint has to agree with the fit. A refit that finds too little of it means a wrong field.
   const polished = refitField(img, H, { cfg })
+  if (!polished.ok || polished.lines < 3) return null
   return {
-    H: polished.ok ? polished.H : H,
+    H: polished.H,
     lines: lines.length,
     ticks: rows[0]!.ticks.length + rows[1]!.ticks.length,
     maxResidual,
+    inliers: polished.inliers,
+    rule: cfg.hashRule,
   }
+}
+
+/**
+ * The fit under the coach's hash rule, checked against the film. Hash rows alone fit any
+ * spacing, but a real camera can't stretch the field side to side (`hashRuleFromFit`), and a
+ * sideline in view lands off its paint under the wrong rule. Switch only when the film says so.
+ */
+export function autoCalibrateAnyRule(img: Pixels, preferred: HashRule): AutoCalibration | null {
+  const first = autoCalibrate(img, fieldConfig(preferred))
+  // What the camera's geometry says.
+  if (first) {
+    const read = hashRuleFromFit(first.H, fieldConfig(preferred), img.width, img.height)
+    if (read != null && read !== preferred) {
+      const again = autoCalibrate(img, fieldConfig(read))
+      if (again) return again
+    }
+    if (read === preferred) return first
+  }
+  // Otherwise, what the paint agrees with most.
+  let best = first
+  for (const rule of ['NFHS', 'NCAA', 'NFL'] as const) {
+    if (rule === preferred) continue
+    const other = autoCalibrate(img, fieldConfig(rule))
+    if (other == null) continue
+    const base = best?.inliers ?? 0
+    if (other.inliers >= base * 1.15 && other.inliers >= base + 4) best = other
+  }
+  return best
 }

@@ -15,6 +15,7 @@ export function autoResultsFile(
     const s = status.get(c.id)
     if (s == null || s.state === 'queued' || s.state === 'running') return []
     if (s.state === 'failed') return [{ play: c.playNumber, failed: s.message }]
+    if (s.state === 'skipped') return [{ play: c.playNumber, skipped: s.message }]
     const saved = s.saved
     const tracks = s.state === 'done' ? s.run.tracks : null
     const end = tracks

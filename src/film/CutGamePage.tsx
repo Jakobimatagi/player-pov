@@ -37,6 +37,7 @@ import { getAuthSnap, startAuth, subscribeAuth } from '../auth/session'
 import { supabase } from '../data/supabase'
 import { loadSavedClips, saveImport } from '../data/filmImport'
 import { saveGameColors } from './gameColors'
+import type { HashRule } from '../field/fieldConfig'
 import { uploadClipVideo } from '../data/clipVideos'
 import { parseClipName } from './hudlExport'
 import { EXAMPLE_GAME, rememberExport } from '../chart/exportSession'
@@ -137,6 +138,7 @@ export function CutGamePage() {
   const [ourName, setOurName] = useState('')
   const [ourColor, setOurColor] = useState('#b91c1c')
   const [theirColor, setTheirColor] = useState('#f5f5f5')
+  const [hashRule, setHashRule] = useState<HashRule>('NFHS')
   const [adding, setAdding] = useState<{
     what: 'reading' | 'uploading'
     done: number
@@ -418,6 +420,7 @@ export function CutGamePage() {
         ours: ourColor,
         theirName: opponent.trim(),
         theirs: theirColor,
+        hashRule,
       })
       rememberExport({ filmId, name, files, read })
       void navigate(`/chart/${filmId}`)
@@ -781,6 +784,18 @@ export function CutGamePage() {
                     aria-label="The opponent's jersey colour"
                     className="h-9 w-14 rounded-lg border border-input bg-transparent p-1"
                   />
+                </label>
+                <label className="grid gap-1 text-sm">
+                  <span className="text-xs text-muted-foreground">Hash marks</span>
+                  <select
+                    value={hashRule}
+                    onChange={(e) => setHashRule(e.target.value as HashRule)}
+                    className="h-9 rounded-lg border border-input bg-transparent px-2 text-sm outline-none focus-visible:focus-ring"
+                  >
+                    <option value="NFHS">High school</option>
+                    <option value="NCAA">College</option>
+                    <option value="NFL">NFL</option>
+                  </select>
                 </label>
                 <Button
                   onClick={() => void addToApp()}

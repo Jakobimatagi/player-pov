@@ -1,3 +1,5 @@
+import type { HashRule } from '../field/fieldConfig'
+
 /**
  * The jersey colours the coach gives when loading a game: our team's and the opponent's. They
  * split the players into the two teams on every play of the game, which tells offense from
@@ -11,6 +13,8 @@ export interface GameColors {
   ours: string
   theirName: string
   theirs: string
+  /** Hash marks painted on this field. */
+  hashRule?: HashRule
 }
 
 const key = (filmId: string) => `scheme-hq:game-colors:${filmId}`
