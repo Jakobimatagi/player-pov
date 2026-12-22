@@ -35,7 +35,9 @@ import {
 import { TrackClip } from './TrackClip'
 import { getAuthSnap, startAuth, subscribeAuth } from '../auth/session'
 import { supabase } from '../data/supabase'
-import { saveImport } from '../data/filmImport'
+import { loadSavedClips, saveImport } from '../data/filmImport'
+import { uploadClipVideo } from '../data/clipVideos'
+import { parseClipName } from './hudlExport'
 import { EXAMPLE_GAME, rememberExport } from '../chart/exportSession'
 import type { ExportFile } from './exportFiles'
 import { readExport } from './hudlImport'
@@ -131,7 +133,11 @@ export function CutGamePage() {
   const demo = supabase == null
   const navigate = useNavigate()
   const [opponent, setOpponent] = useState('')
-  const [adding, setAdding] = useState<{ done: number; total: number } | null>(null)
+  const [adding, setAdding] = useState<{
+    what: 'reading' | 'uploading'
+    done: number
+    total: number
+  } | null>(null)
   useEffect(() => {
     startAuth()
   }, [])
@@ -362,9 +368,9 @@ export function CutGamePage() {
       files.push({ name, size, open: () => writeClip(file, index, start, end) })
     }
     try {
-      setAdding({ done: 0, total: files.length })
+      setAdding({ what: 'reading', done: 0, total: files.length })
       const read = await readExport(files, {
-        onProgress: ({ done, total }) => setAdding({ done, total }),
+        onProgress: ({ done, total }) => setAdding({ what: 'reading', done, total }),
       })
       const name = baseName(file.name)
       let filmId = EXAMPLE_GAME
@@ -380,6 +386,26 @@ export function CutGamePage() {
           },
         })
         filmId = result.filmId
+        // Store each kept play's clip with the game, so the staff can watch it beside its chart
+        // from any computer. Only these short clips go up, never the whole game.
+        const saved = await loadSavedClips(filmId)
+        const byNumber = new Map(saved.map((c) => [c.playNumber, c.id]))
+        let done = 0
+        setAdding({ what: 'uploading', done, total: files.length })
+        for (const f of files) {
+          const n = parseClipName(f.name)?.playNumber
+          const clipId = n == null ? undefined : byNumber.get(n)
+          if (clipId) {
+            try {
+              await uploadClipVideo(teamId!, clipId, await f.open())
+            } catch (err) {
+              // Charting still works from this computer; say the clips aren't stored.
+              setError(message(err, 'Couldn’t store the play clips.'))
+              break
+            }
+          }
+          setAdding({ what: 'uploading', done: ++done, total: files.length })
+        }
       }
       rememberExport({ filmId, name, files, read })
       void navigate(`/chart/${filmId}`)
@@ -699,9 +725,10 @@ export function CutGamePage() {
             <div className="grid gap-2 rounded-lg border bg-card px-4 py-3">
               <h2 className="text-base font-semibold">Chart these plays in Scheme HQ</h2>
               <p className="text-sm text-muted-foreground">
-                Adds the kept plays to Scheme HQ as a game and opens charting: track each play, draw
-                offense and defense, then save the play into a scout pack folder. The video stays on
-                this computer; only the plays and their charts are saved.
+                Adds the kept plays to your team as a game and opens charting: track each play, draw
+                offense and defense, then save the play into a scout pack folder. Each kept
+                play&apos;s clip is stored with it so your staff can watch it; the full game video
+                stays on this computer.
               </p>
               <div className="flex flex-wrap items-end gap-2">
                 <label className="grid gap-1 text-sm">
@@ -719,7 +746,7 @@ export function CutGamePage() {
                 >
                   <ClipboardPen className="size-4" />
                   {adding
-                    ? `Adding ${adding.done} of ${adding.total}…`
+                    ? `${adding.what === 'uploading' ? 'Storing clip' : 'Adding play'} ${Math.min(adding.total, adding.done + 1)} of ${adding.total}…`
                     : `Add ${kept} play${kept === 1 ? '' : 's'} and start charting`}
                 </Button>
               </div>

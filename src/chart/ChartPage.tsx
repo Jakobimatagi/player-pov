@@ -14,6 +14,7 @@ import { CoachLayout } from '../app/CoachLayout'
 import { getAuthSnap, startAuth, subscribeAuth } from '../auth/session'
 import { loadChartGame, setClipSnap, type ChartGame } from '../data/chart'
 import { listFolders } from '../data/plays'
+import { downloadClipVideo, storedClipIds } from '../data/clipVideos'
 import { supabase } from '../data/supabase'
 import { useFormationTemplates } from '../diagram/useFormationTemplates'
 import { filesFromDrop, filesFromFolder, filesFromZip, type ExportFile } from '../film/exportFiles'
@@ -106,6 +107,32 @@ export function ChartPage() {
       cancelled = true
     }
   }, [demo, teamId, gameId])
+
+  // No export opened on this computer: play the clips stored with the game, if it has any
+  // (a game cut from a whole-game video on /chart/cut stores each kept play's clip).
+  useEffect(() => {
+    if (demo || teamId == null || game == null || files != null) return
+    let cancelled = false
+    storedClipIds(teamId).then(
+      (stored) => {
+        if (cancelled) return
+        const remote: ExportFile[] = game.clips
+          .filter((c) => stored.has(c.id))
+          .flatMap((c) =>
+            c.files.map((f) => ({
+              name: f.fileName,
+              size: f.size,
+              open: () => downloadClipVideo(teamId, c.id),
+            })),
+          )
+        if (remote.length > 0) setFiles(remote)
+      },
+      () => {},
+    )
+    return () => {
+      cancelled = true
+    }
+  }, [demo, teamId, game, files])
 
   const clips = useMemo(() => game?.clips ?? [], [game])
   const options = useMemo(() => filterOptions(clips), [clips])
