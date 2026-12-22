@@ -82,14 +82,19 @@ function score(name: string, H: Mat3 | ((f: FrameDetections, i: number) => Mat3)
     for (const c of checks) {
       const k = Math.round(c * fps)
       const pt = pl.points[k]
-      const truth = frames[k]!.feet.find((f) => f.id === pl.id)!.field
+      const foot = frames[k]!.feet.find((f) => f.id === pl.id)!
+      const img = frames[k]!.img
+      // Out of frame: nobody can track him there, so it isn't counted.
+      if (foot.px.x < 0 || foot.px.y < 0 || foot.px.x >= img.width || foot.px.y >= img.height)
+        continue
+      const truth = foot.field
       if (!pt || pt.state === 'lost' || Math.hypot(pt.x - truth.x, pt.y - truth.y) > 1) miss++
     }
     fixes += miss
     if (miss === 0) held++
   }
   console.log(
-    `${name.padEnd(22)} held full play: ${held}/22   fixes: ${fixes} (${(fixes / 22).toFixed(1)} per player)`,
+    `${name.padEnd(22)} held while in view: ${held}/22   fixes: ${fixes} (${(fixes / 22).toFixed(1)} per player)`,
   )
 }
 score('snap calibration only', snapH)
