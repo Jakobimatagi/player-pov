@@ -1,5 +1,6 @@
 {
   "framework": "vite",
+  "buildCommand": "node scripts/fetch-model.mjs yolox_s.onnx && npm run build",
   "outputDirectory": "dist",
   "rewrites": [
     {

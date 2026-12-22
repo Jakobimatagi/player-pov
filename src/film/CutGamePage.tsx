@@ -2,12 +2,14 @@ import { useCallback, useEffect, useRef, useState, type DragEvent } from 'react'
 import { Link } from 'react-router'
 import {
   ArrowLeft,
+  ClipboardCheck,
   Download,
   FileJson,
   FileVideo,
   FolderDown,
   Play,
   RotateCcw,
+  ScanSearch,
   Trash2,
   X,
 } from 'lucide-react'
@@ -22,6 +24,8 @@ import {
   type MarkedPlay,
   type MotionSample,
 } from './findPlays'
+import { TrackClip } from './TrackClip'
+import type { PlayResult } from './trackTest'
 
 /**
  * Cut a whole-game video into one clip per play, on this computer (/chart/cut).
@@ -121,6 +125,10 @@ export function CutGamePage() {
   const [markIn, setMarkIn] = useState<number | null>(null)
   const [dragging, setDragging] = useState(false)
   const [abort, setAbort] = useState<AbortController | null>(null)
+  const [previewId, setPreviewId] = useState<number | null>(null)
+  const [playhead, setPlayhead] = useState(0)
+  const [tracking, setTracking] = useState<{ id: number; n: number } | null>(null)
+  const [results, setResults] = useState<Map<number, PlayResult>>(new Map())
   const video = useRef<HTMLVideoElement>(null)
   const still = useRef<HTMLVideoElement>(null)
 
@@ -287,11 +295,53 @@ export function CutGamePage() {
     update(p.id, { [edge]: Math.min(max, Math.max(0, p[edge] + by)) })
   }
 
-  const seek = (t: number, play = false) => {
+  /** Play just this play, start to end, and stop there. */
+  const watch = (p: Row) => {
     const v = video.current
     if (!v) return
-    v.currentTime = t
-    if (play) void v.play()
+    setPreviewId(p.id)
+    v.currentTime = p.start
+    void v.play()
+    v.scrollIntoView({ behavior: 'smooth', block: 'nearest' })
+  }
+
+  // The play being previewed, as it stands now (nudges move its range too).
+  const preview = previewId == null ? null : (rows.find((r) => r.id === previewId) ?? null)
+
+  function onTime(v: HTMLVideoElement) {
+    setPlayhead(v.currentTime)
+    // Stop at the end of the play being previewed (only while playing, so a seek past it
+    // doesn't loop).
+    if (preview && !v.paused && v.currentTime >= preview.end) v.pause()
+  }
+
+  function saveResults() {
+    if (!file || !index) return
+    const plays = rows
+      .map((r, i) => ({ n: i + 1, result: results.get(r.id) }))
+      .filter((x): x is { n: number; result: PlayResult } => x.result != null)
+    const json = {
+      format: 'scheme-hq-tracking-test',
+      version: 1,
+      savedAt: new Date().toISOString(),
+      video: {
+        name: file.name,
+        size: file.size,
+        duration: index.duration,
+        width: index.width,
+        height: index.height,
+      },
+      plays: plays.map(({ n, result }) => ({ n, ...result })),
+      marks: marksFile(
+        { name: file.name, size: file.size, duration: index.duration },
+        rows,
+        motion ?? undefined,
+      ),
+    }
+    download(
+      new Blob([JSON.stringify(json)], { type: 'application/json' }),
+      `${baseName(file.name)} - tracking test.json`,
+    )
   }
 
   async function saveClips(toFolder: boolean) {
@@ -457,7 +507,68 @@ export function CutGamePage() {
             controls
             playsInline
             className="w-full rounded-lg bg-muted"
+            onTimeUpdate={(e) => onTime(e.currentTarget)}
+            onSeeked={(e) => setPlayhead(e.currentTarget.currentTime)}
           />
+          {preview ? (
+            <div className="grid gap-1.5 rounded-lg border bg-card px-3 py-2">
+              <div className="flex flex-wrap items-center gap-2 text-sm">
+                <span className="font-medium">
+                  Play {rows.findIndex((r) => r.id === preview.id) + 1}
+                </span>
+                <span className="text-muted-foreground tabular-nums">
+                  {clock(Math.max(0, playhead - preview.start))} of{' '}
+                  {clock(preview.end - preview.start)}
+                </span>
+                <span className="grow" />
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => {
+                    const p = rows.find((r) => r.id === preview.id)
+                    if (p) watch(p)
+                  }}
+                >
+                  <RotateCcw className="size-4" /> Replay
+                </Button>
+                <Button variant="ghost" size="sm" onClick={() => setPreviewId(null)}>
+                  <X className="size-4" /> Whole game
+                </Button>
+              </div>
+              <input
+                type="range"
+                aria-label="Position in this play"
+                min={preview.start}
+                max={preview.end}
+                step={0.05}
+                value={Math.min(preview.end, Math.max(preview.start, playhead))}
+                onChange={(e) => {
+                  const v = video.current
+                  if (v) v.currentTime = Number(e.target.value)
+                }}
+              />
+            </div>
+          ) : null}
+          {tracking && file ? (
+            <TrackClip
+              key={tracking.id}
+              file={file}
+              index={index}
+              play={{
+                start: rows.find((r) => r.id === tracking.id)?.start ?? 0,
+                end: rows.find((r) => r.id === tracking.id)?.end ?? 0,
+                n: tracking.n,
+              }}
+              onClose={() => setTracking(null)}
+              onDone={(result) => {
+                setResults((m) => new Map(m).set(tracking.id, result))
+                setNotice(
+                  `Play ${tracking.n}: ${result.players.held} of ${result.players.seeded} players held, ${result.players.fixes} fixes. Track another, or press Save results.`,
+                )
+                setTracking(null)
+              }}
+            />
+          ) : null}
           <video ref={still} src={src} muted preload="auto" className="hidden" />
 
           {stage.kind === 'scanning' ? (
@@ -518,24 +629,32 @@ export function CutGamePage() {
                 </span>
               </h2>
               <div className="flex flex-wrap gap-2">
+                <Button onClick={saveResults} disabled={results.size === 0}>
+                  <ClipboardCheck className="size-4" /> Save results ({results.size})
+                </Button>
                 <Button variant="outline" onClick={saveMarks} disabled={rows.length === 0}>
                   <FileJson className="size-4" /> Save marks
                 </Button>
+                <Button
+                  variant="outline"
+                  onClick={() => void saveClips(false)}
+                  disabled={busy || kept === 0}
+                >
+                  <Download className="size-4" />
+                  {stage.kind === 'saving'
+                    ? `Saving ${stage.done + 1} of ${stage.total}…`
+                    : `Download ${kept} clip${kept === 1 ? '' : 's'}`}
+                </Button>
                 {canPickFolder ? (
-                  <Button onClick={() => void saveClips(true)} disabled={busy || kept === 0}>
-                    <FolderDown className="size-4" />
-                    {stage.kind === 'saving'
-                      ? `Saving ${stage.done + 1} of ${stage.total}…`
-                      : `Save ${kept} clip${kept === 1 ? '' : 's'} to a folder`}
+                  <Button
+                    variant="ghost"
+                    onClick={() => void saveClips(true)}
+                    disabled={busy || kept === 0}
+                    title="Pick or make a new folder: Chrome won't save into Desktop, Documents or Downloads themselves."
+                  >
+                    <FolderDown className="size-4" /> To a new folder
                   </Button>
-                ) : (
-                  <Button onClick={() => void saveClips(false)} disabled={busy || kept === 0}>
-                    <Download className="size-4" />
-                    {stage.kind === 'saving'
-                      ? `Saving ${stage.done + 1} of ${stage.total}…`
-                      : `Download ${kept} clip${kept === 1 ? '' : 's'}`}
-                  </Button>
-                )}
+                ) : null}
               </div>
             </div>
             {rows.length === 0 && stage.kind !== 'scanning' ? (
@@ -563,7 +682,7 @@ export function CutGamePage() {
                       <button
                         type="button"
                         aria-label={`Watch play ${i + 1}`}
-                        onClick={() => seek(p.start, true)}
+                        onClick={() => watch(p)}
                         className="relative h-[54px] w-24 shrink-0 overflow-hidden rounded bg-muted"
                       >
                         {thumb ? (
@@ -583,7 +702,22 @@ export function CutGamePage() {
                         <span className="text-muted-foreground tabular-nums">
                           {clock(p.start)} – {clock(p.end)} · {(p.end - p.start).toFixed(1)} s
                         </span>
+                        {results.get(p.id) ? (
+                          <span className="text-xs text-muted-foreground">
+                            Tracked: {results.get(p.id)!.players.held} of{' '}
+                            {results.get(p.id)!.players.seeded} held,{' '}
+                            {results.get(p.id)!.players.fixes} fixes
+                          </span>
+                        ) : null}
                       </div>
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        disabled={busy || tracking != null}
+                        onClick={() => setTracking({ id: p.id, n: i + 1 })}
+                      >
+                        <ScanSearch className="size-4" /> Track
+                      </Button>
                       <span className="grow" />
                       <div className="flex flex-wrap items-center gap-1">
                         <span className="text-xs text-muted-foreground">Start</span>
@@ -630,8 +764,9 @@ export function CutGamePage() {
             )}
           </div>
           <p className="text-xs text-muted-foreground">
-            Save marks keeps your corrected plays (and how the finder saw the game) in a small file,
-            so you can pick up later and the finder can be tuned on real film.
+            Track follows a play&apos;s players on this computer and counts how often you had to fix
+            a dot. Save results writes those numbers and your marks to one small file (no video in
+            it). Save marks keeps just your corrected plays, so you can pick up later.
           </p>
         </section>
       ) : null}
