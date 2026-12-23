@@ -26,8 +26,8 @@ export type AutoStatus =
   | { state: 'queued' }
   | { state: 'running'; t: number }
   | { state: 'done'; run: AutoPlay; saved: StoredAuto }
-  | { state: 'needs'; saved: StoredAuto; message: string }
-  | { state: 'skipped'; message: string }
+  | { state: 'needs'; saved: StoredAuto; message: string; partial: NeedsTap['partial'] }
+  | { state: 'skipped'; message: string; kind: SkipPlay['kind']; partial: SkipPlay['partial'] }
   | { state: 'failed'; message: string }
 
 const message = (err: unknown, fallback: string) => (err instanceof Error ? err.message : fallback)
@@ -135,7 +135,12 @@ export function useAutoCharting({
         } catch (err) {
           if (err instanceof DOMException && err.name === 'AbortError') break
           if (err instanceof SkipPlay) {
-            set(c.id, { state: 'skipped', message: err.message })
+            set(c.id, {
+              state: 'skipped',
+              message: err.message,
+              kind: err.kind,
+              partial: err.partial,
+            })
             continue
           }
           if (err instanceof NeedsTap) {
@@ -147,7 +152,7 @@ export function useAutoCharting({
               oursOn: null,
               corrections: [],
             }
-            set(c.id, { state: 'needs', saved, message: err.message })
+            set(c.id, { state: 'needs', saved, message: err.message, partial: err.partial })
           } else {
             set(c.id, { state: 'failed', message: message(err, 'Charting this play failed.') })
           }

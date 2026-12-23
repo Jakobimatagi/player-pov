@@ -61,7 +61,11 @@ export class NeedsTap extends Error {
 /** A kickoff, punt or field goal: not charted. */
 export class SkipPlay extends Error {
   override name = 'SkipPlay'
-  constructor(readonly kind: SpecialTeams) {
+  constructor(
+    readonly kind: SpecialTeams,
+    /** What was found before the skip, so a second look can check it. */
+    readonly partial: { snapT?: number; H0?: Mat3; spot?: SnapSpot; hashRule?: HashRule } = {},
+  ) {
     super(`Looks like a ${kind}; special teams plays aren't charted.`)
   }
 }
@@ -376,7 +380,7 @@ export async function autoPlay(input: AutoPlayInput): Promise<AutoPlay> {
     dets.map((d) => project(H0, footPoint(d))),
     null,
   )
-  if (kickEarly) throw new SkipPlay(kickEarly)
+  if (kickEarly) throw new SkipPlay(kickEarly, { snapT, H0, hashRule: rule })
   if (dets.length < 10) {
     throw new NeedsTap('players', `Only ${dets.length} players were found at the snap.`, {
       snapT,
@@ -419,7 +423,7 @@ export async function autoPlay(input: AutoPlayInput): Promise<AutoPlay> {
     trimmed.filter((p) => ball.offenseTeam == null || p.team === ball.offenseTeam).map((p) => p.at),
     spot,
   )
-  if (kick) throw new SkipPlay(kick)
+  if (kick) throw new SkipPlay(kick, { snapT, H0, spot, hashRule: rule })
 
   // Offense and defense: by colour when it settled it, else by side of the line.
   const offenseColor = ball.offenseTeam
