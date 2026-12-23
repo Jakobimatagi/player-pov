@@ -356,11 +356,13 @@ export function useClipTracking({
     if (snapT != null) controls.current?.seek(snapT)
   }
 
-  async function beginCalibrate() {
+  /** `at`: the snap to calibrate on, when it was just found and the clip doesn't know it yet. */
+  async function beginCalibrate(at?: number) {
     setError(null)
     setNotice(null)
     setCal((c) => resetTaps(c))
-    if (snapT != null) await controls.current?.seekTo(snapT)
+    const seekTo = at ?? snapT
+    if (seekTo != null) await controls.current?.seekTo(seekTo)
     const image = controls.current?.grabFrame() ?? null
     frameImage.current = image
     const previous =
@@ -544,6 +546,8 @@ export function useClipTracking({
         corrections: [],
       }
       setAutoSaved(labels)
+      // The run finished on this field, so the next clip can start from it.
+      lastCalibration.set(calibration.angle, calibration.H)
       finish(tracked, snap, labels)
       setStep('review')
       void persist(calibration.H, { angle: calibration.angle, snap, auto: labels }, tracked)
@@ -638,8 +642,12 @@ export function useClipTracking({
           oursOn: null,
           corrections: [],
         })
-        const { snapT: foundSnap, H0 } = err.partial
+        const { snapT: foundSnap, H0, hashRule: foundRule } = err.partial
         if (foundSnap != null && snapT == null) onSnap(snapFromTime(clip, foundSnap))
+        // The grid drawn from here on uses the hash marks the run read from the film.
+        if (foundRule) setHashRule(foundRule)
+        // The snap this run found; the clip's own may still be the old one.
+        const snapAt = foundSnap ?? snapT
         if (err.step === 'snap') {
           setStep('idle')
           setError(
@@ -647,11 +655,11 @@ export function useClipTracking({
           )
         } else if (err.step === 'field') {
           setNotice(`${err.message} Tap the four points once; the rest is still automatic.`)
-          await beginCalibrate()
+          await beginCalibrate(snapAt ?? undefined)
         } else if (H0) {
+          // Not saved for the next play yet: only a finished run or the coach's accept does that.
           setCalibration({ H: H0, angle: media.angle })
-          lastCalibration.set(media.angle, H0)
-          goToSnap()
+          if (snapAt != null) await controls.current?.seekTo(snapAt)
           setNotice(`${err.message} Tap the ball at the snap.`)
           setStep('ball')
         } else {

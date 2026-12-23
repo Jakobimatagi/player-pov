@@ -52,7 +52,7 @@ export class NeedsTap extends Error {
     readonly step: AutoStep,
     message: string,
     /** What was found before the stop, so the coach picks up from there. */
-    readonly partial: { snapT?: number; H0?: Mat3 } = {},
+    readonly partial: { snapT?: number; H0?: Mat3; hashRule?: HashRule } = {},
   ) {
     super(message)
   }
@@ -264,7 +264,10 @@ export async function autoPlay(input: AutoPlayInput): Promise<AutoPlay> {
   // Field at the snap: the nearest fitted frame from there on.
   while (idx < frames.length && Hs[idx] == null) idx++
   if (idx >= frames.length)
-    throw new NeedsTap('field', 'The yard lines and hashes could not be read.', { snapT })
+    throw new NeedsTap('field', 'The yard lines and hashes could not be read.', {
+      snapT,
+      hashRule: rule,
+    })
   const H0 = Hs[idx]!
   const snapFrame = frames[idx]!
 
@@ -378,6 +381,7 @@ export async function autoPlay(input: AutoPlayInput): Promise<AutoPlay> {
     throw new NeedsTap('players', `Only ${dets.length} players were found at the snap.`, {
       snapT,
       H0,
+      hashRule: rule,
     })
   }
   let teams = teamsFor(dets)
@@ -388,7 +392,11 @@ export async function autoPlay(input: AutoPlayInput): Promise<AutoPlay> {
     })),
   )
   if (ball == null)
-    throw new NeedsTap('ball', 'The line of scrimmage could not be found.', { snapT, H0 })
+    throw new NeedsTap('ball', 'The line of scrimmage could not be found.', {
+      snapT,
+      H0,
+      hashRule: rule,
+    })
   const spot = ball.spot
   if (ball.confidence < 0.5) notes.push('Which way the offense went was a close call.')
 

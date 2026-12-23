@@ -137,8 +137,8 @@ export function CutGamePage() {
   const navigate = useNavigate()
   const [opponent, setOpponent] = useState('')
   const [ourName, setOurName] = useState('')
-  const [ourColor, setOurColor] = useState('#b91c1c')
-  const [theirColor, setTheirColor] = useState('#f5f5f5')
+  const [ourColor, setOurColor] = useState('#b91c1c') // raw colour: a jersey colour the coach picks, not a theme colour
+  const [theirColor, setTheirColor] = useState('#f5f5f5') // raw colour: a jersey colour the coach picks, not a theme colour
   const [hashRule, setHashRule] = useState<HashRule>('NFHS')
   const [adding, setAdding] = useState<{
     what: 'reading' | 'uploading'
