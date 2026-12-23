@@ -417,7 +417,8 @@ export function autoChart(tracks: TrackResult, snap: SnapSpot): AutoChart | null
 
 /** A coach's fix to one label, kept for tuning the rules. */
 export interface ChartCorrection {
-  field: 'formation' | 'playType' | 'route'
+  /** `kick` holds none, kickoff, punt or field goal; `snap` holds right or wrong. */
+  field: 'formation' | 'playType' | 'route' | 'kick' | 'snap'
   /** The player's track id, for a route. */
   id?: string
   auto: string
