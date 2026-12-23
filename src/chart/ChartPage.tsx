@@ -22,6 +22,8 @@ import { fieldConfig } from '../field/fieldConfig'
 import { useAutoCharting, teamColors, type AutoStatus } from './useAutoCharting'
 import type { TeamColors } from '../film/autoPlay'
 import { autoResultsFile } from './autoResults'
+import { aiTestSetEnabled } from './aiTestSet'
+import { AiTestPanel } from './AiTestPanel'
 import { loadGameColors, type GameColors } from '../film/gameColors'
 import { loadGameColorsRemote } from '../data/gameColors'
 import type { HashRule } from '../field/fieldConfig'
@@ -177,12 +179,19 @@ export function ChartPage() {
   const cfg = useMemo(() => fieldConfig(hashRule), [hashRule])
   // The game's own colours (any computer), else what this computer kept.
   const colors = useMemo(() => teamColors(remoteColors ?? local), [remoteColors, local])
+  const wideFile = (c: ChartClip) => {
+    const wide = c.files.find((f) => /wide/i.test(f.angle)) ?? c.files[0]
+    return wide ? (matched.get(clipFileKey(c.id, wide.angle)) ?? null) : null
+  }
+  const [aiTest] = useState(() =>
+    aiTestSetEnabled(
+      window.location.search,
+      typeof localStorage === 'undefined' ? null : localStorage,
+    ),
+  )
   const autoRun = useAutoCharting({
     clips,
-    fileFor: (c) => {
-      const wide = c.files.find((f) => /wide/i.test(f.angle)) ?? c.files[0]
-      return wide ? (matched.get(clipFileKey(c.id, wide.angle)) ?? null) : null
-    },
+    fileFor: wideFile,
     cfg,
     teamId,
     demo,
@@ -386,6 +395,16 @@ export function ChartPage() {
                   </Button>
                 ) : null}
               </div>
+            ) : null}
+            {aiTest && files != null ? (
+              <AiTestPanel
+                gameId={gameId}
+                gameTitle={game?.title ?? 'game'}
+                clips={clips}
+                clip={clip}
+                status={autoRun.status}
+                fileFor={wideFile}
+              />
             ) : null}
             <p className="text-xs text-muted-foreground tabular-nums">
               {shown.length} of {clips.length} plays · {clips.filter((c) => c.playId).length}{' '}
