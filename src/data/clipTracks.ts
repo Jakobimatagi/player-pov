@@ -138,3 +138,25 @@ export async function saveClipTracks(input: {
     .insert({ clip_id: input.clipId, team_id: input.teamId, ...row })
   if (error) throw new Error(error.message)
 }
+
+/**
+ * Adds a model's answer to a clip's saved auto chart, keeping everything else in the row as it
+ * is now (a coach's corrections made since the run included). No-op when the row has no auto
+ * chart.
+ */
+export async function saveClipAi(input: {
+  clipId: string
+  teamId: string
+  ai: StoredAi
+}): Promise<void> {
+  const row = await loadClipTracks(input.clipId)
+  const chart = row?.chart
+  if (!row || !chart?.auto) return
+  await saveClipTracks({
+    clipId: input.clipId,
+    teamId: input.teamId,
+    homography: row.homography,
+    chart: { ...chart, auto: { ...chart.auto, ai: input.ai } },
+    tracks: row.tracks,
+  })
+}

@@ -196,6 +196,9 @@ export function ChartPage() {
     teamId,
     demo,
     colors,
+    // The model's second look at each play. Null runs no model. To try one, pass
+    // { reader, model } with a PlayReader from film/aiPass.ts.
+    ai: null,
   })
   const autoDone = [...autoRun.status.values()].filter((v) => v.state === 'done').length
   const autoNeeds = [...autoRun.status.values()].filter((v) => v.state === 'needs').length

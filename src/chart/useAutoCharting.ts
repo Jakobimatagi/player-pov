@@ -5,7 +5,10 @@
  * the step, and the coach does that one step when they open it.
  */
 import { useEffect, useRef, useState } from 'react'
-import { saveClipTracks, type StoredAuto } from '../data/clipTracks'
+import { saveClipAi, saveClipTracks, type StoredAi, type StoredAuto } from '../data/clipTracks'
+import { AI_SCHEMA_VERSION, parseAiResponse, type PlayReader } from '../film/aiPass'
+import { aiQueue, type AiQueue } from '../film/aiQueue'
+import { combineAnswers, type Combined } from '../film/combineAnswers'
 import type { ExportFile } from '../film/exportFiles'
 import {
   autoPlay,
@@ -21,6 +24,7 @@ import type { Mat3 } from '../vision/calibrate'
 import type { Detector } from '../vision/detector'
 import { encodeTracks } from '../vision/trackStore'
 import type { ChartClip } from './chartClips'
+import { findingsForStatus, packetForClip } from './playPackets'
 
 export type AutoStatus =
   | { state: 'queued' }
@@ -29,6 +33,19 @@ export type AutoStatus =
   | { state: 'needs'; saved: StoredAuto; message: string; partial: NeedsTap['partial'] }
   | { state: 'skipped'; message: string; kind: SkipPlay['kind']; partial: SkipPlay['partial'] }
   | { state: 'failed'; message: string }
+
+/** A model's second look at one play. Never changes the code's own chart. */
+export type AiStatus =
+  | { state: 'reading' }
+  | { state: 'done'; ai: StoredAi; combined: Combined }
+  | { state: 'failed'; message: string }
+
+/** A model reader and the name it answers under, for StoredAi. */
+export interface AiReaderConfig {
+  reader: PlayReader
+  model: string
+  timeoutMs?: number
+}
 
 const message = (err: unknown, fallback: string) => (err instanceof Error ? err.message : fallback)
 
@@ -57,6 +74,7 @@ export function useAutoCharting({
   teamId,
   demo,
   colors,
+  ai = null,
 }: {
   clips: readonly ChartClip[]
   /** The Wide (or first) angle's file for a clip, when it can be opened on this computer. */
@@ -66,8 +84,14 @@ export function useAutoCharting({
   demo: boolean
   /** The game's jersey colours, from the game or this computer. */
   colors: TeamColors | null
+  /**
+   * A model that takes a second look at each play after the code has charted it. Null (the
+   * default) runs no model and leaves everything as before. See `film/aiPass.ts`.
+   */
+  ai?: AiReaderConfig | null
 }) {
   const [status, setStatus] = useState<ReadonlyMap<string, AutoStatus>>(new Map())
+  const [aiStatus, setAiStatus] = useState<ReadonlyMap<string, AiStatus>>(new Map())
   const [running, setRunning] = useState(false)
   const abort = useRef<AbortController | null>(null)
   useEffect(() => () => abort.current?.abort(), [])
@@ -78,6 +102,63 @@ export function useAutoCharting({
       next.set(id, s)
       return next
     })
+
+  const setAi = (id: string, s: AiStatus) =>
+    setAiStatus((m) => {
+      const next = new Map(m)
+      next.set(id, s)
+      return next
+    })
+
+  /**
+   * Second look by the model, queued so the next play's charting doesn't wait for it. Whatever
+   * happens here, the code's chart in `status` stays as it is.
+   */
+  function readWithAi(
+    queue: AiQueue,
+    config: AiReaderConfig,
+    c: ChartClip,
+    file: ExportFile,
+    s: AutoStatus,
+  ) {
+    const findings = findingsForStatus(s)
+    if (findings == null) return
+    setAi(c.id, { state: 'reading' })
+    void queue
+      .add(async (signal) => {
+        const packet = await packetForClip(c, file, s, signal)
+        if (packet == null) throw new Error('No packet for this play.')
+        const answer = await config.reader.read(
+          { playId: c.id, schemaVersion: AI_SCHEMA_VERSION, packet },
+          signal,
+        )
+        return parseAiResponse(answer)
+      })
+      .then(async (res) => {
+        if (!res.ok) {
+          setAi(c.id, { state: 'failed', message: res.error })
+          return
+        }
+        const stored: StoredAi = {
+          model: config.model,
+          at: new Date().toISOString(),
+          response: res.value,
+        }
+        const combined = combineAnswers({
+          code: {
+            status: findings.status,
+            playType: findings.playType,
+            skippedAs: findings.skippedAs,
+          },
+          ai: res.value,
+          corrections: s.state === 'done' ? s.saved.corrections : [],
+        })
+        setAi(c.id, { state: 'done', ai: stored, combined })
+        if (s.state === 'done' && !demo && teamId) {
+          await saveClipAi({ clipId: c.id, teamId, ai: stored }).catch(() => {})
+        }
+      })
+  }
 
   async function runAll(only?: readonly ChartClip[]) {
     const todo = (only ?? clips).filter((c) => fileFor(c) != null)
@@ -90,6 +171,11 @@ export function useAutoCharting({
     let previousH: Mat3 | null = null
     // Hash marks: the game's pick, then what the film showed on the plays before.
     let field = cfg
+    const queue = ai ? aiQueue({ signal: controller.signal, timeoutMs: ai.timeoutMs }) : null
+    const afterRun = (c: ChartClip, file: ExportFile, s: AutoStatus) => {
+      set(c.id, s)
+      if (queue && ai) readWithAi(queue, ai, c, file, s)
+    }
     try {
       const [{ createDetector }, { sampleFrames }] = await Promise.all([
         import('../vision/detector'),
@@ -131,11 +217,11 @@ export function useAutoCharting({
               tracks,
             }).catch(() => {})
           }
-          set(c.id, { state: 'done', run, saved })
+          afterRun(c, file, { state: 'done', run, saved })
         } catch (err) {
           if (err instanceof DOMException && err.name === 'AbortError') break
           if (err instanceof SkipPlay) {
-            set(c.id, {
+            afterRun(c, file, {
               state: 'skipped',
               message: err.message,
               kind: err.kind,
@@ -152,12 +238,19 @@ export function useAutoCharting({
               oursOn: null,
               corrections: [],
             }
-            set(c.id, { state: 'needs', saved, message: err.message, partial: err.partial })
+            afterRun(c, file, {
+              state: 'needs',
+              saved,
+              message: err.message,
+              partial: err.partial,
+            })
           } else {
             set(c.id, { state: 'failed', message: message(err, 'Charting this play failed.') })
           }
         }
       }
+      // Let the model's looks finish (or stop) before the run counts as over.
+      await queue?.idle()
     } catch (err) {
       for (const c of todo) {
         setStatus((m) =>
@@ -178,6 +271,8 @@ export function useAutoCharting({
 
   return {
     status,
+    /** The model's second looks, by clip. Empty when no reader is passed in. */
+    aiStatus,
     running,
     runAll,
     stop: () => abort.current?.abort(),
