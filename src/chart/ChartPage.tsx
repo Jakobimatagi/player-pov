@@ -22,7 +22,8 @@ import { fieldConfig } from '../field/fieldConfig'
 import { useAutoCharting, teamColors, type AutoStatus } from './useAutoCharting'
 import type { TeamColors } from '../film/autoPlay'
 import { autoResultsFile } from './autoResults'
-import { loadGameColors } from '../film/gameColors'
+import { loadGameColors, type GameColors } from '../film/gameColors'
+import { loadGameColorsRemote } from '../data/gameColors'
 import type { HashRule } from '../field/fieldConfig'
 import { cn } from '@/lib/utils'
 import { CoachLayout } from '../app/CoachLayout'
@@ -157,11 +158,26 @@ export function ChartPage() {
     () => (files ? matchExportFiles(clips, files) : new Map<string, ExportFile>()),
     [clips, files],
   )
-  const hashRule = useMemo(() => loadGameColors(gameId)?.hashRule ?? 'NFHS', [gameId])
+  const local = useMemo(() => loadGameColors(gameId), [gameId])
+  const [remoteColors, setRemoteColors] = useState<GameColors | null>(null)
+  useEffect(() => {
+    if (demo || teamId == null) return
+    let cancelled = false
+    loadGameColorsRemote(gameId).then(
+      (c) => {
+        if (!cancelled) setRemoteColors(c)
+      },
+      () => {},
+    )
+    return () => {
+      cancelled = true
+    }
+  }, [demo, teamId, gameId])
+  const hashRule = local?.hashRule ?? 'NFHS'
   const cfg = useMemo(() => fieldConfig(hashRule), [hashRule])
-  const colors = useMemo(() => teamColors(gameId), [gameId])
+  // The game's own colours (any computer), else what this computer kept.
+  const colors = useMemo(() => teamColors(remoteColors ?? local), [remoteColors, local])
   const autoRun = useAutoCharting({
-    filmId: gameId,
     clips,
     fileFor: (c) => {
       const wide = c.files.find((f) => /wide/i.test(f.angle)) ?? c.files[0]
@@ -170,6 +186,7 @@ export function ChartPage() {
     cfg,
     teamId,
     demo,
+    colors,
   })
   const autoDone = [...autoRun.status.values()].filter((v) => v.state === 'done').length
   const autoNeeds = [...autoRun.status.values()].filter((v) => v.state === 'needs').length

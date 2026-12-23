@@ -5,7 +5,8 @@ import type { HashRule } from '../field/fieldConfig'
  * split the players into the two teams on every play of the game, which tells offense from
  * defense and which side is ours.
  *
- * Kept on this computer per game for now (the game table has no place for them yet).
+ * Kept with the game for the whole staff (`data/gameColors.ts`) and on this computer, which also
+ * keeps the hash marks.
  */
 
 export interface GameColors {

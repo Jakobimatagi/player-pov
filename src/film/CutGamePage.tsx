@@ -37,6 +37,7 @@ import { getAuthSnap, startAuth, subscribeAuth } from '../auth/session'
 import { supabase } from '../data/supabase'
 import { loadSavedClips, saveImport } from '../data/filmImport'
 import { saveGameColors } from './gameColors'
+import { saveGameColorsRemote } from '../data/gameColors'
 import type { HashRule } from '../field/fieldConfig'
 import { uploadClipVideo } from '../data/clipVideos'
 import { parseClipName } from './hudlExport'
@@ -415,13 +416,16 @@ export function CutGamePage() {
           setAdding({ what: 'uploading', done: ++done, total: files.length })
         }
       }
-      saveGameColors(filmId, {
+      const gameColors = {
         ourName: ourName.trim(),
         ours: ourColor,
         theirName: opponent.trim(),
         theirs: theirColor,
         hashRule,
-      })
+      }
+      saveGameColors(filmId, gameColors)
+      // With the game, so the whole staff charts it with the same colours.
+      if (!demo) await saveGameColorsRemote(filmId, gameColors).catch(() => {})
       rememberExport({ filmId, name, files, read })
       void navigate(`/chart/${filmId}`)
     } catch (err) {

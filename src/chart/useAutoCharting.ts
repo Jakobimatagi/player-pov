@@ -15,7 +15,7 @@ import {
   type AutoPlay,
   type TeamColors,
 } from '../film/autoPlay'
-import { loadGameColors } from '../film/gameColors'
+import type { GameColors } from '../film/gameColors'
 import { fieldConfig, type FieldConfig } from '../field/fieldConfig'
 import type { Mat3 } from '../vision/calibrate'
 import type { Detector } from '../vision/detector'
@@ -43,8 +43,7 @@ export function storedFromRun(run: AutoPlay): StoredAuto {
   }
 }
 
-export function teamColors(filmId: string): TeamColors | null {
-  const c = loadGameColors(filmId)
+export function teamColors(c: GameColors | null): TeamColors | null {
   if (!c) return null
   const ours = hexColor(c.ours)
   const theirs = hexColor(c.theirs)
@@ -52,20 +51,21 @@ export function teamColors(filmId: string): TeamColors | null {
 }
 
 export function useAutoCharting({
-  filmId,
   clips,
   fileFor,
   cfg,
   teamId,
   demo,
+  colors,
 }: {
-  filmId: string
   clips: readonly ChartClip[]
   /** The Wide (or first) angle's file for a clip, when it can be opened on this computer. */
   fileFor: (clip: ChartClip) => ExportFile | null
   cfg: FieldConfig
   teamId: string | null
   demo: boolean
+  /** The game's jersey colours, from the game or this computer. */
+  colors: TeamColors | null
 }) {
   const [status, setStatus] = useState<ReadonlyMap<string, AutoStatus>>(new Map())
   const [running, setRunning] = useState(false)
@@ -87,7 +87,6 @@ export function useAutoCharting({
     setRunning(true)
     for (const c of todo) set(c.id, { state: 'queued' })
     let detector: Detector | null = null
-    const colors = teamColors(filmId)
     let previousH: Mat3 | null = null
     // Hash marks: the game's pick, then what the film showed on the plays before.
     let field = cfg
