@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router'
 import { supabase } from '../data/supabase'
-import { AuthField, AuthScreen } from './AuthScreen'
+import { AuthField, AuthScreen, LegalAgreement } from './AuthScreen'
 import { useSignedInRedirect } from './useSignedInRedirect'
 import {
   CONFIRM_EMAIL,
@@ -211,6 +211,7 @@ export function SignupPage() {
               {error}
             </p>
           ) : null}
+          <LegalAgreement action="creating an account" />
           <button className="auth-submit" type="submit" disabled={pending}>
             Create account
           </button>
@@ -481,6 +482,7 @@ export function AcceptInvitePage() {
               {error}
             </p>
           ) : null}
+          <LegalAgreement action="creating an account" />
           <button className="auth-submit" type="submit">
             Create account
           </button>

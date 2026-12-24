@@ -26,6 +26,7 @@ import { DepthChartPage } from '../team/DepthChartPage'
 import { RosterSheetPage } from '../team/RosterSheetPage'
 import { TeamPage } from '../team/TeamPage'
 import { READ_TRAINER_VISIBLE } from '../read/flags'
+import { PrivacyPage, TermsPage } from '../legal/LegalPages'
 
 /** The old SVG draw board lived at /dev/editor and /draw. Both now open the diagram editor. */
 function ToDiagram() {
@@ -45,6 +46,9 @@ const router = createBrowserRouter([
       { path: '/forgot-password', element: <ForgotPasswordPage /> },
       { path: '/reset-password', element: <ResetPasswordPage /> },
       { path: '/accept-invite', element: <AcceptInvitePage /> },
+      // Public, signed in or not: sign-up, invites, checkout and the landing page link here.
+      { path: '/terms', element: <TermsPage /> },
+      { path: '/privacy', element: <PrivacyPage /> },
       { path: '/watch/draft/:draftKey', element: <WatchPage /> },
       { path: '/watch/:playId', element: <WatchPage /> },
       { path: '/team', element: <TeamPage /> },
