@@ -98,8 +98,67 @@ function byGap(players: readonly SnapPlayer[]): FoundSnap | null {
   }
 }
 
+/** Players of one team this close to its front count as lined up on the ball, yards. */
+const ON_LINE = 1.9
+
+/** The line of scrimmage as the gap between two colours. Null when they don't face each other. */
+function betweenTeams(players: readonly SnapPlayer[]): FoundSnap | null {
+  const of = (k: number) => players.filter((p) => p.team === k).map((p) => p.at)
+  const teams = [of(0), of(1)] as const
+  if (teams[0].length < 5 || teams[1].length < 5) return null
+  let best: { wrong: number; score: number; out: FoundSnap } | null = null
+  for (const off of [0, 1] as const) {
+    for (const direction of [1, -1] as const) {
+      const O = teams[off].map((p) => direction * p.x)
+      const D = teams[1 - off]!.map((p) => direction * p.x)
+      // The split with the fewest players on the wrong side of it.
+      const cuts = [...O, ...D].sort((a, b) => a - b)
+      for (let i = 1; i < cuts.length; i++) {
+        const cut = (cuts[i - 1]! + cuts[i]!) / 2
+        const wrong = O.filter((u) => u > cut).length + D.filter((u) => u < cut).length
+        if (wrong > players.length * 0.2) continue
+        const oFront = Math.max(...O.filter((u) => u <= cut), -Infinity)
+        const dFront = Math.min(...D.filter((u) => u >= cut), Infinity)
+        if (!Number.isFinite(oFront) || !Number.isFinite(dFront) || dFront - oFront > 5) continue
+        const onO = O.filter((u) => u <= cut && u >= oFront - ON_LINE).length
+        const onD = D.filter((u) => u >= cut && u <= dFront + ON_LINE).length
+        const score = onO - onD - 2 * wrong
+        if (onO < 5 || onO <= onD) continue
+        if (best && score <= best.score) continue
+        const losX = (direction * (oFront + dFront)) / 2
+        // The ball is where players crowd: the busiest eight yards across, counting those near the
+        // line and the backs behind it (a merged line can leave too few up front to tell).
+        const near = players
+          .filter((p) => {
+            const u = direction * (p.at.x - losX)
+            return Math.abs(u) <= 3 || (p.team === off && u < 0 && u >= -8)
+          })
+          .map((p) => p.at.y)
+          .sort((a, b) => a - b)
+        let crowd: number[] = []
+        for (const y of near) {
+          const w = near.filter((v) => v >= y && v <= y + 8)
+          if (w.length > crowd.length) crowd = w
+        }
+        if (crowd.length < 3) continue
+        best = {
+          wrong,
+          score,
+          out: {
+            spot: { losX, ballY: (crowd[0]! + crowd.at(-1)!) / 2, direction },
+            offenseTeam: off,
+            atLine: onO + onD,
+            confidence: Math.max(0.3, Math.min(1, 0.5 + 0.1 * (onO - onD) - 0.1 * wrong)),
+          },
+        }
+      }
+    }
+  }
+  return best?.out ?? null
+}
+
 export function findSnapSpot(players: readonly SnapPlayer[]): FoundSnap | null {
-  const gap = byGap(players)
+  const gap = betweenTeams(players) ?? byGap(players)
   if (gap) return gap
   if (players.length < 10) return null
   const xs = players.map((p) => p.at.x)

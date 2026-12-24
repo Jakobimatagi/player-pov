@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { findSnapSpot } from '../src/vision/autoBall'
 import {
   isReferee,
   mergeCrop,
@@ -6,6 +7,8 @@ import {
   missingLinemen,
   specialTeams,
   tilesOver,
+  inBounds,
+  wrongShirts,
 } from '../src/vision/snapPlayers'
 
 function shirt(stripe: boolean) {
@@ -89,5 +92,52 @@ describe('snap players', () => {
       ],
     }
     expect(mergeTiles(coarse, [tile])).toHaveLength(3)
+  })
+})
+
+describe('a real trips play, linemen merged (field yards read off film)', () => {
+  // White has the ball going toward low x. Only three of its linemen came out as boxes.
+  const white = [
+    [53, 29], [53, 34], [53, 36], [53, 45], [53, 7], [54, 18], [54, 23], [57, 32], [57, 34],
+  ] // prettier-ignore
+  const red = [
+    [41, 19], [41, 32], [46, 19], [47, 28], [47, 35], [47, 39], [47, 9], [49, 43], [51, 33], [51, 36],
+  ] // prettier-ignore
+  const players = [
+    ...red.map(([x, y]) => ({ at: { x: x!, y: y! }, team: 0 })),
+    ...white.map(([x, y]) => ({ at: { x: x!, y: y! }, team: 1 })),
+  ]
+
+  it('finds the ball between the two teams and who has it', () => {
+    const found = findSnapSpot(players)!
+    expect(found.spot.direction).toBe(-1)
+    expect(found.offenseTeam).toBe(1)
+    expect(Math.abs(found.spot.losX - 52)).toBeLessThan(1)
+    expect(Math.abs(found.spot.ballY - 33)).toBeLessThan(2.5)
+  })
+
+  it('does not take the offense strung across the field for a kickoff', () => {
+    expect(
+      specialTeams(
+        players.map((p) => p.at),
+        null,
+      ),
+    ).toBeNull()
+  })
+})
+
+describe('who counts as a player', () => {
+  it('leaves out the bench', () => {
+    expect(inBounds({ x: 45, y: 53.6 })).toBe(false)
+    expect(inBounds({ x: 45, y: 45.5 })).toBe(true)
+  })
+
+  it('leaves out a grey shirt among red ones, and judges nobody by white', () => {
+    const red = { r: 185, g: 104, b: 108 }
+    const white = { r: 225, g: 223, b: 222 }
+    const official = { r: 126, g: 113, b: 112 }
+    const shirts = [red, red, red, red, red, official, white, white, white, white, white]
+    const odd = wrongShirts(shirts, [0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1])
+    expect(odd.map((v, i) => (v ? i : -1)).filter((i) => i >= 0)).toEqual([5])
   })
 })

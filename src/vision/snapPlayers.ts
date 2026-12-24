@@ -65,6 +65,44 @@ export function isReferee(img: Pixels, box: Box): boolean {
 
 export type SpecialTeams = 'kickoff' | 'punt or field goal'
 
+/** Whether a foot spot is on the field; the bench and the chain crew stand just past the paint. */
+export function inBounds(p: Point): boolean {
+  return Number.isFinite(p.x) && Number.isFinite(p.y) && p.y > 0.3 && p.y < 52.7
+}
+
+interface Shirt {
+  r: number
+  g: number
+  b: number
+}
+
+/**
+ * People in neither team's colours: officials whose stripes are too fine to count from far off,
+ * and coaches. Against a team in a real colour, a grey shirt or a near-black one stands out even
+ * when it is the nearest match. Teams in white, grey or black can't be judged this way.
+ */
+export function wrongShirts(
+  shirts: readonly (Shirt | null)[],
+  teams: readonly number[],
+): boolean[] {
+  const top = (c: Shirt) => Math.max(c.r, c.g, c.b)
+  const tint = (c: Shirt) => (top(c) - Math.min(c.r, c.g, c.b)) / Math.max(1, top(c))
+  const mid = (v: number[]) => v.sort((a, b) => a - b)[Math.floor(v.length / 2)] ?? 0
+  const out = shirts.map(() => false)
+  for (const k of new Set(teams)) {
+    const mine = shirts.filter((c, i): c is Shirt => c != null && teams[i] === k)
+    if (mine.length < 5) continue
+    const usualTint = mid(mine.map(tint))
+    const usualTop = mid(mine.map(top))
+    if (usualTint < 0.25) continue
+    shirts.forEach((c, i) => {
+      if (c == null || teams[i] !== k) return
+      out[i] = tint(c) < usualTint * 0.5 || top(c) < usualTop * 0.4
+    })
+  }
+  return out
+}
+
 /** A kick, from where players stand at the snap (field yards). */
 export function specialTeams(
   players: readonly Point[],
@@ -79,8 +117,9 @@ export function specialTeams(
       if (inLine.length < 8) continue
       const ys = inLine.map((q) => q.y).sort((a, b) => a - b)
       if (ys.at(-1)! - ys[0]! < 35) continue
-      const crowd = Math.max(...ys.map((y) => ys.filter((v) => v >= y && v < y + 5).length))
-      if (crowd <= 3) return 'kickoff'
+      const near = players.filter((q) => Math.abs(q.x - p.x) <= 3).map((q) => q.y)
+      const crowd = Math.max(...near.map((y) => near.filter((v) => v >= y && v <= y + 8).length))
+      if (crowd < 5) return 'kickoff'
     }
   }
   if (spot) {
@@ -118,7 +157,7 @@ export function missingLinemen(
       dx: spot.direction * (p.x - spot.losX),
       dy: spot.direction * (p.y - spot.ballY),
     }))
-    .filter((r) => r.dx > -2 && r.dx < 0.5 && Math.abs(r.dy) < 4.2)
+    .filter((r) => r.dx > -2.6 && r.dx < 0.5 && Math.abs(r.dy) < 4.2)
   const need = Math.max(0, SPLITS.length - line.length)
   if (need === 0) return []
   return SPLITS.map((s) => ({

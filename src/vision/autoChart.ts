@@ -127,20 +127,23 @@ export function assignRoles(
   const center = snapAligns
     .filter((a) => a.dx > -1.6 && Math.abs(a.dy) < 1.5)
     .sort((a, b) => b.dx - a.dx || Math.abs(a.dy) - Math.abs(b.dy))[0]
-  // Quarterback: straight behind the center, the nearest one (under center or in the gun).
+  // Quarterback: right behind the center when under center; in the gun he may stand a step or two
+  // to either side. A guard a little off the ball is neither.
   const qb = snapAligns
     .filter(
       (a) =>
         a !== center &&
         a.dx <= (center?.dx ?? 0) - 0.3 &&
         a.dx >= -8 &&
-        Math.abs(a.dy - (center?.dy ?? 0)) <= 1.5,
+        (a.dx > -2.5
+          ? Math.abs(a.dy - (center?.dy ?? 0)) <= 0.8
+          : Math.min(Math.abs(a.dy), Math.abs(a.dy - (center?.dy ?? 0))) <= 2.5),
     )
     .sort((a, b) => b.dx - a.dx)[0]
   if (qb) roles.set(qb.id, 'QB')
   // The line: the five on the line nearest the ball, side to side.
   const line = snapAligns
-    .filter((a) => a !== qb && a.dx > -2)
+    .filter((a) => a !== qb && a.dx > -2.6 && Math.abs(a.dy) < 6.5)
     .sort((a, b) => Math.abs(a.dy) - Math.abs(b.dy))
     .slice(0, 5)
   for (const a of line) roles.set(a.id, 'OL')

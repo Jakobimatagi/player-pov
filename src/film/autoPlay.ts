@@ -21,6 +21,8 @@ import {
   tilesOver,
   type Box,
   type SpecialTeams,
+  inBounds,
+  wrongShirts,
 } from '../vision/snapPlayers'
 import { autoChart, assignRoles, type AutoChart } from '../vision/autoChart'
 import { findSnapSpot } from '../vision/autoBall'
@@ -227,7 +229,7 @@ export async function autoPlay(input: AutoPlayInput): Promise<AutoPlay> {
           // The last play's field, only when the paint here agrees with it closely.
           const p = proposeCalibration(img, scaledH(input.previousH, s), fieldConfig(rule))
           const check = p ? refitField(img, p.H, { cfg: fieldConfig(rule) }) : null
-          if (p && check?.ok && check.lines >= 3) {
+          if (p && p.used.length >= 8 && check?.ok && check.lines >= 3) {
             found = check.H
             steps.field = 'hint'
           }
@@ -302,15 +304,7 @@ export async function autoPlay(input: AutoPlayInput): Promise<AutoPlay> {
   // On the field: the bench and the officials on the sideline stand outside it.
   const onField = (d: Det) => {
     const at = project(H0, footPoint(d))
-    return (
-      d.score >= 0.3 &&
-      Number.isFinite(at.x) &&
-      Number.isFinite(at.y) &&
-      at.y > -0.8 &&
-      at.y < 54.1 &&
-      at.x > -1 &&
-      at.x < 121
-    )
+    return d.score >= 0.3 && inBounds(at)
   }
   let dets: Det[] = snapFrame.detections.filter(onField)
 
@@ -376,11 +370,6 @@ export async function autoPlay(input: AutoPlayInput): Promise<AutoPlay> {
   }
   full?.frame.close()
 
-  const kickEarly = specialTeams(
-    dets.map((d) => project(H0, footPoint(d))),
-    null,
-  )
-  if (kickEarly) throw new SkipPlay(kickEarly, { snapT, H0, hashRule: rule })
   if (dets.length < 10) {
     throw new NeedsTap('players', `Only ${dets.length} players were found at the snap.`, {
       snapT,
@@ -389,12 +378,26 @@ export async function autoPlay(input: AutoPlayInput): Promise<AutoPlay> {
     })
   }
   let teams = teamsFor(dets)
+  // Officials and coaches in neither team's colours.
+  const odd = full ? wrongShirts(dets.map(colorOf), teams) : []
+  if (odd.some(Boolean)) {
+    dets = dets.filter((_, i) => !odd[i])
+    teams = teamsFor(dets)
+  }
   const ball = findSnapSpot(
     dets.map((d, i) => ({
       at: project(H0, footPoint(d)),
       ...(teams[i]! >= 0 ? { team: teams[i]! } : {}),
     })),
   )
+  // A kickoff has no line of scrimmage, so it is only asked about when none was found.
+  if (ball == null) {
+    const kickEarly = specialTeams(
+      dets.map((d) => project(H0, footPoint(d))),
+      null,
+    )
+    if (kickEarly) throw new SkipPlay(kickEarly, { snapT, H0, hashRule: rule })
+  }
   if (ball == null)
     throw new NeedsTap('ball', 'The line of scrimmage could not be found.', {
       snapT,
@@ -413,8 +416,14 @@ export async function autoPlay(input: AutoPlayInput): Promise<AutoPlay> {
       .filter((p) => p.team === k)
       .sort((a, b) => dist(a.at) - dist(b.at))
       .slice(0, 11)
-  const trimmed =
+  const trimmed = (
     ball.offenseTeam != null ? [...side(0), ...side(1), ...all.filter((p) => p.team < 0)] : all
+  ).filter((p) => {
+    // Nobody stands well past the ball at the snap: a like shirt on the wrong side isn't a player.
+    if (ball.offenseTeam == null || p.team < 0) return true
+    const past = spot.direction * (p.at.x - spot.losX) * (p.team === ball.offenseTeam ? 1 : -1)
+    return past < 3
+  })
   const found = trimmed.map(({ d, at }) => ({ d, at }))
   teams = trimmed.map((p) => p.team)
 
@@ -433,22 +442,30 @@ export async function autoPlay(input: AutoPlayInput): Promise<AutoPlay> {
     return spot.direction * (found[i]!.at.x - spot.losX) <= 0 ? 'offense' : 'defense'
   }
   const placed = found.map(({ at }, i) => ({ id: `p${i + 1}`, team: teamOf(i), at }))
-  const positions = positionsFor(placed, spot)
+  // Linemen the detector merged: fill them at their usual splits. Linemen are held to their
+  // spots while tracking anyway, since their boxes merge in the pile.
+  const offenseNow = placed.filter((p) => p.team === 'offense')
+  const fill = missingLinemen(
+    offenseNow.map((p) => p.at),
+    spot,
+  ).slice(0, Math.max(0, 11 - offenseNow.length))
+  const positions = positionsFor(
+    [...placed, ...fill.map((m, i) => ({ id: `ol${i + 1}`, team: 'offense' as const, at: m.at }))],
+    spot,
+  )
   const seeds: SeedPlayer[] = placed.map((p) => ({
     id: p.id,
     team: p.team,
     position: positions.get(p.id) ?? (p.team === 'offense' ? 'WR' : 'CB'),
     at: p.at,
   }))
-  // Linemen the detector merged: fill them at their usual splits. Linemen are held to their
-  // spots while tracking anyway, since their boxes merge in the pile.
-  const offenseNow = seeds.filter((p) => p.team === 'offense')
-  const fill = missingLinemen(
-    offenseNow.map((p) => p.at),
-    spot,
-  ).slice(0, Math.max(0, 11 - offenseNow.length))
   fill.forEach((m, i) =>
-    seeds.push({ id: `ol${i + 1}`, team: 'offense', position: m.pos, at: m.at }),
+    seeds.push({
+      id: `ol${i + 1}`,
+      team: 'offense',
+      position: positions.get(`ol${i + 1}`) ?? m.pos,
+      at: m.at,
+    }),
   )
   if (fill.length) notes.push(`${fill.length} offensive linemen filled in at their usual splits.`)
   let oursOn: AutoPlay['oursOn'] = null
