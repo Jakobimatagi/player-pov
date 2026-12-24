@@ -9,8 +9,8 @@ import { LEGAL } from './legalInfo'
  * Supabase migrations and marketing/pricing.md for the services it uses). They are a starting
  * point for the owner and a lawyer, not legal advice. Business details live in legalInfo.ts.
  *
- * Keep both pages free of film and video charting details for now: describe charted plays as
- * plays a coach draws or charts.
+ * Keep Hudl out of both pages. Stored play clips (supabase/migrations/20261222174314_play_clip_videos.sql)
+ * are described plainly on the privacy page, because they can show players.
  */
 
 const focusRing = 'rounded-sm focus-visible:focus-ring'
@@ -178,10 +178,11 @@ export function TermsPage() {
 
       <Section title="Your content">
         <p>
-          The plays, playbooks, play sheets, depth charts and other material your team adds are
-          yours. You give us permission to store, copy and show that material to the people on your
-          team, only so we can run {BRAND.name} for you. We don&apos;t claim ownership of it and we
-          don&apos;t use it to sell ads.
+          The plays, playbooks, play sheets, depth charts, play clips and other material your team
+          adds are yours. Only upload game video that you have the right to use. You give us
+          permission to store, copy and show that material to the people on your team, only so we
+          can run {BRAND.name} for you. We don&apos;t claim ownership of it and we don&apos;t use it
+          to sell ads.
         </p>
         <p>
           If your team moves to a smaller plan, what you already made stays readable. If you delete
@@ -304,6 +305,13 @@ export function PrivacyPage() {
             players&apos; answers on them, homework, scout packs and depth charts.
           </li>
           <li>
+            <strong>Play clips:</strong> when a coach cuts a game into plays, the short clip of each
+            play they keep is uploaded and saved with the team, along with the game details they
+            enter, like the opponent, team names and jersey colors. The full game video stays on the
+            coach&apos;s computer and is never uploaded. Clips can show players and anyone else on
+            the field.
+          </li>
+          <li>
             <strong>Learning activity:</strong> which plays a player opens, which views they use,
             how long they spend, reps they start and finish, homework progress, course lessons they
             finish and scores on read drills. Coaches use this to see who has learned the install.
@@ -358,11 +366,12 @@ export function PrivacyPage() {
       <Section title="Who can see it">
         <ul>
           <li>
-            Coaches on a team see that team&apos;s roster, material and each player&apos;s activity.
+            Coaches on a team see that team&apos;s roster, material, play clips and each
+            player&apos;s activity.
           </li>
           <li>
-            Players see their own team&apos;s plays and the homework assigned to them. No one
-            outside a team can find it or see inside it.
+            Players see their own team&apos;s plays and the homework assigned to them, but not its
+            stored play clips. No one outside a team can find it or see inside it.
           </li>
           <li>
             We share information only with the companies that help us run {BRAND.name}, and only
@@ -410,15 +419,18 @@ export function PrivacyPage() {
           We keep your information while your account or team is active. When a coach deletes a
           player&apos;s data from the team, or you ask us to delete your account, we delete that
           information from the live service. Copies in our encrypted backups are erased within about
-          30 days. Records of purchases may be kept longer where tax or accounting law requires.
+          30 days. Stored play clips stay with the team until a coach asks us to remove them or the
+          team is deleted. Records of purchases may be kept longer where tax or accounting law
+          requires.
         </p>
       </Section>
 
       <Section title="How we protect it">
         <p>
           Information travels over encrypted connections. Our database uses access rules so each
-          team can reach only its own data, and only a team&apos;s coaches can see its roster. No
-          system is perfectly secure, so if we learn of a breach that affects you, we will tell you.
+          team can reach only its own data, and only a team&apos;s coaches can see its roster and
+          play clips. Clips are watched through links that stop working after an hour. No system is
+          perfectly secure, so if we learn of a breach that affects you, we will tell you.
         </p>
       </Section>
 

@@ -42,10 +42,16 @@ describe('legal pages', () => {
     expect(privacy).toMatch(/never sell|don&#x27;t sell/)
   })
 
-  it('keeps film and video out of both pages for now', () => {
+  it('keeps Hudl out of both pages', () => {
     for (const html of [terms, privacy]) {
-      expect(html).not.toMatch(/hudl|video|film/i)
+      expect(html).not.toMatch(/hudl/i)
     }
+  })
+
+  it('says which play clips are stored and who can watch them', () => {
+    expect(privacy).toContain('Play clips:')
+    expect(privacy).toContain('never uploaded')
+    expect(privacy).toMatch(/not its\s+stored play clips/)
   })
 })
 
