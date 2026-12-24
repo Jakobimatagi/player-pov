@@ -1,6 +1,6 @@
 # Coach guide: chart plays from a Hudl export
 
-> **Draft.** Charting from a Hudl export ships with #98 (open export on `/chart`, PR #107) and #99 (chart a play beside its clip). Until both are merged this guide describes the planned flow. Screenshots of the Scheme HQ side are added when #107 merges. The Hudl steps follow Hudl's download options as we understand them; check them against Hudl's current site and add screenshots before sending this to coaches.
+> **Draft.** The Scheme HQ side (sections 2 and 3) is done: it describes the app as merged (#98 in PR #107, #99) and has screenshots from a local run. The Hudl side (section 1) follows Hudl's download options as we understand them. Before sending this to coaches, check those steps against Hudl's current site and add the owner's screenshots of them.
 
 Keep Hudl for your film. Scheme HQ turns the plays on it into plays your players learn in 3D. Your video stays on your computer: Scheme HQ reads it in your browser and saves only the plays you chart.
 
@@ -20,17 +20,34 @@ Exports are big (a game with two angles can be several GB). That's fine: nothing
 
 ## 2. Drop it into Scheme HQ
 
-1. Sign in on a laptop or desktop and open **Chart plays**.
-2. Drag the zip (or the unzipped folder) onto the page, or use **Open export**.
-3. Scheme HQ lists the plays it found, with the angles for each, and flags:
+1. Sign in on a laptop or desktop and open **Chart from film** in the sidebar.
+2. Drag the zip (or the unzipped folder) onto the page, or press **Choose zip** or **Choose folder**.
+
+   ![The Chart from film page before an export is opened](screenshots/hudl-guide/01-open-export.png)
+
+3. Scheme HQ lists the plays it found, with each play's situation, formation and angles, and flags:
    - clips with no breakdown row,
    - breakdown rows with no clip,
-   - duplicate files.
-4. Opening the same export again picks up where you left off and adds nothing twice.
+   - two files for the same play and angle.
+4. Give the game a name (opponent and date are optional) and press **Save** (the button shows how many plays, for example **Save 205 plays**). Only the breakdown and a fingerprint of each clip are saved.
+5. Opening the same export again says it is already saved, shows every play as **Saved**, and adds nothing twice. New plays in it are added.
+
+   ![The plays of a saved export, ready to chart](screenshots/hudl-guide/02-saved-plays.png)
 
 ## 3. Chart a play
 
-Pick a play. Its clip plays beside the editor while you draw the play. Save it and it lands in your playbook, ready for players in 3D.
+1. Press **Chart these plays**. The page has three columns: the plays (filter by side, down or formation), the clip, and the play editor.
+2. If you reloaded the page or are on another computer, the clip column asks for the export again. Drop the same zip or folder; nothing is uploaded.
+
+   ![The chart page asking for the export again](screenshots/hudl-guide/03-chart-page.png)
+
+3. Step to the snap (`,` and `.` move one frame) and press **Set snap**. Switch between **Wide** and **End Zone** if both are there.
+4. In the editor, drag players to where they lined up (**Move**). Pick **Route**, tap a player, then tap the field for each point of his route. Tap clear of other players: a tap near one selects him.
+5. Press **Save play**. It lands in your playbook, ready for players in 3D, and the clip shows as charted.
+
+   ![A play charted in the editor](screenshots/hudl-guide/04-editor-routes.png)
+
+**Track this play** (under the clip) can draw the play for you: you calibrate the field, tap the ball, line up the dots, and it follows the players. On real Hudl film it is not ready yet, because the camera follows the ball and the tracks drift once it moves. Chart by hand for now.
 
 ## What gets saved
 
