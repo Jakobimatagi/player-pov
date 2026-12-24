@@ -7,6 +7,7 @@ import type { Runner } from './plays'
 import { FIELD_BOTTOM, pillLayout, snapFace } from './pills'
 import { LANDMARKS } from './rules'
 import { cx } from './cx'
+import { shownWithoutLine } from './linemen'
 
 /**
  * The field from above, in yards: x across from the offense's left sideline, d downfield
@@ -68,6 +69,12 @@ export interface FieldProps {
   onSnap?: () => void
   /** The quarterback's look, from the locker. */
   helmet?: string
+  /** Where the ball just was, newest first: a fading streak behind a thrown ball. */
+  trail?: readonly { at: Pt; h: number }[]
+  /** Draw both lines. Off hides the offensive line and any lineman who isn't coming free. */
+  linemen?: boolean
+  /** A burst where the play was decided, `age` seconds ago. */
+  burst?: { at: Pt; tone: 'good' | 'bad' | 'gold'; age: number } | null
   /** Mark these receivers, as in the teach tape. */
   highlight?: readonly number[]
   className?: string
@@ -158,6 +165,9 @@ export function Field({
   helmet,
   onSnap,
   highlight = [],
+  trail = [],
+  burst = null,
+  linemen = true,
   className,
   label = 'The field from above. Your offense is at the bottom, moving up.',
 }: FieldProps) {
@@ -171,11 +181,13 @@ export function Field({
   const toGoal = toGoalOf(spec)
   const qb = qbAt(t)
   const look = qbLook(helmet)
-  const defenders = snap.defense.map((d, k) => ({
-    d,
-    k,
-    at: defenderPos?.(k) ?? defenderAt(snap, k, t),
-  }))
+  const defenders = snap.defense
+    .map((d, k) => ({
+      d,
+      k,
+      at: defenderPos?.(k) ?? defenderAt(snap, k, t),
+    }))
+    .filter(({ d, k }) => linemen || shownWithoutLine(snap, d, k, t))
   const yardLines: { d: number; n: number | null }[] = []
   for (let d = -10; d <= TOP; d += 5) {
     const fromGoal = toGoal - d
@@ -373,21 +385,23 @@ export function Field({
           const spot = runner.points[0]
           if (at == null || spot == null) return null
           const lit = t >= at
+          // Just broken: the window is open now, so the ring glows gold for a moment.
+          const fresh = lit && t - at < 0.6
           return (
             <circle
               key={`b${i}`}
               cx={spot.x}
               cy={sy(spot.d)}
-              r={lit ? 1.5 : 1.2}
+              r={fresh ? 1.5 + (0.6 - (t - at)) * 1.5 : lit ? 1.5 : 1.2}
               fill="none"
-              className="stroke-chalk"
+              className={cx(fresh ? 'stroke-gold' : 'stroke-chalk', lit && onTarget && 'dr-lit')}
               strokeOpacity={lit ? 1 : 0.4}
-              strokeWidth={lit ? 0.3 : 0.15}
+              strokeWidth={fresh ? 0.4 : lit ? 0.3 : 0.15}
             />
           )
         })}
 
-      {linemenAt(t).map((p, i) => (
+      {(linemen ? linemenAt(t) : []).map((p, i) => (
         <rect
           key={`ol${i}`}
           x={p.x - 0.7}
@@ -423,6 +437,14 @@ export function Field({
         const deep = deepRings && d.role.kind === 'zone' && d.role.deep
         return (
           <g key={d.id}>
+            <ellipse
+              cx={at.x + 0.25}
+              cy={sy(at.d) + 0.55}
+              rx={0.9}
+              ry={0.4}
+              className="fill-shadow"
+              fillOpacity={0.28}
+            />
             {deep && (
               <circle
                 cx={at.x}
@@ -471,6 +493,14 @@ export function Field({
         />
       ) : (
         <>
+          <ellipse
+            cx={qb.x + 0.3 * kp}
+            cy={sy(qb.d) + 0.75 * kp}
+            rx={0.95 * kp}
+            ry={0.45 * kp}
+            className="fill-shadow"
+            fillOpacity={0.35}
+          />
           <circle
             cx={qb.x}
             cy={sy(qb.d)}
@@ -531,6 +561,14 @@ export function Field({
                 strokeWidth={0.35}
               />
             )}
+            <ellipse
+              cx={at.x + 0.3 * kp}
+              cy={sy(at.d) + 0.75 * kp}
+              rx={0.95 * kp}
+              ry={0.45 * kp}
+              className="fill-shadow"
+              fillOpacity={0.35}
+            />
             <circle
               cx={at.x}
               cy={sy(at.d)}
@@ -659,25 +697,22 @@ export function Field({
         </g>
       ))}
 
-      {ball != null && (
-        <g>
-          <ellipse
-            cx={ball.at.x}
-            cy={sy(ball.at.d)}
-            rx={0.45}
-            ry={0.3}
-            className="fill-shadow"
-            fillOpacity={0.45}
-          />
-          <ellipse
-            cx={ball.at.x}
-            cy={sy(ball.at.d) - (ball.h - 2) * 0.35}
-            rx={0.42 + ball.h * 0.03}
-            ry={0.28 + ball.h * 0.02}
-            className="fill-gold"
-          />
-        </g>
+      {burst != null && burst.age >= 0 && burst.age < BURST_TIME && (
+        <Burst at={burst.at} tone={burst.tone} age={burst.age} />
       )}
+
+      {trail.map((p, i) => (
+        <circle
+          key={`tr${i}`}
+          cx={p.at.x}
+          cy={sy(p.at.d) - (p.h - 2) * 0.35}
+          r={0.32 - i * 0.03}
+          className="fill-chalk"
+          fillOpacity={0.45 - i * 0.07}
+        />
+      ))}
+
+      {ball != null && <FlyingBall ball={ball} prev={trail[0] ?? null} t={t} />}
 
       {callouts.map((c, i) => {
         const w = (c.text.length * 0.75 + 1.6) * tk
@@ -730,6 +765,92 @@ export function Field({
         </marker>
       </defs>
     </svg>
+  )
+}
+
+const BURST_TIME = 0.6
+
+/** A ring and a few rays where the ball was caught, picked or the quarterback went down. */
+function Burst({ at, tone, age }: { at: Pt; tone: 'good' | 'bad' | 'gold'; age: number }) {
+  const u = age / BURST_TIME
+  const r = 1 + 5 * (1 - (1 - u) ** 2)
+  const stroke =
+    tone === 'gold' ? 'stroke-gold' : tone === 'good' ? 'stroke-success' : 'stroke-destructive'
+  return (
+    <g className="pointer-events-none" opacity={1 - u}>
+      <circle cx={at.x} cy={sy(at.d)} r={r} fill="none" className={stroke} strokeWidth={0.45} />
+      {Array.from({ length: 8 }, (_, k) => {
+        const a = (k / 8) * Math.PI * 2
+        const r0 = r * 0.55
+        const r1 = r * 0.95
+        return (
+          <line
+            key={k}
+            x1={at.x + Math.cos(a) * r0}
+            y1={sy(at.d) + Math.sin(a) * r0}
+            x2={at.x + Math.cos(a) * r1}
+            y2={sy(at.d) + Math.sin(a) * r1}
+            className={stroke}
+            strokeWidth={0.3}
+            strokeLinecap="round"
+          />
+        )
+      })}
+    </g>
+  )
+}
+
+/**
+ * The ball in the air: its shadow on the turf, the ball lifted by its height and pointed the
+ * way it is going, with the laces spinning.
+ */
+function FlyingBall({
+  ball,
+  prev,
+  t,
+}: {
+  ball: { at: Pt; h: number }
+  prev: { at: Pt; h: number } | null
+  t: number
+}) {
+  const x = ball.at.x
+  const y = sy(ball.at.d) - (ball.h - 2) * 0.35
+  const grow = Math.max(0, ball.h - 2) * 0.04
+  let angle = -90
+  if (prev != null) {
+    const px = prev.at.x
+    const py = sy(prev.at.d) - (prev.h - 2) * 0.35
+    if (Math.hypot(x - px, y - py) > 0.02) angle = (Math.atan2(y - py, x - px) * 180) / Math.PI
+  }
+  const spin = Math.sin(t * 38)
+  return (
+    <g className="pointer-events-none">
+      <ellipse
+        cx={x}
+        cy={sy(ball.at.d)}
+        rx={0.45}
+        ry={0.3}
+        className="fill-shadow"
+        fillOpacity={Math.max(0.15, 0.45 - ball.h * 0.03)}
+      />
+      <g transform={`translate(${x} ${y}) rotate(${angle})`}>
+        <ellipse
+          rx={0.62 + grow}
+          ry={0.36 + grow * 0.6}
+          className="fill-gold stroke-shadow"
+          strokeWidth={0.06}
+        />
+        <line
+          x1={-0.22}
+          x2={0.22}
+          y1={spin * 0.18}
+          y2={spin * 0.18}
+          className="stroke-chalk"
+          strokeWidth={0.07}
+          strokeOpacity={0.4 + Math.abs(spin) * 0.6}
+        />
+      </g>
+    </g>
   )
 }
 

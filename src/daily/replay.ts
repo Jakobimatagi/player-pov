@@ -279,3 +279,21 @@ export function frameAt(snap: Snap, grade: Grade, t: number): Frame {
   }
   return { ball, offense: route, defense: reacting, qbDown: false }
 }
+
+/**
+ * When the play is decided: the ball reaches its man or his defender, a throwaway lands, or
+ * the rush gets home. The stamp, the sound and the burst on the field all key off this.
+ */
+export function decidedAt(snap: Snap, grade: Grade): number {
+  const plan = planOf(snap, grade)
+  switch (plan.kind) {
+    case 'complete':
+    case 'pick':
+    case 'loose':
+      return plan.tc
+    case 'away':
+      return plan.at + plan.T
+    case 'sack':
+      return plan.at
+  }
+}

@@ -11,9 +11,30 @@
  * The calibration and tracks are saved to `clip_tracks`; the video is never uploaded.
  */
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { Crosshair, Footprints, Loader2, RotateCcw, ScanSearch, Users, X } from 'lucide-react'
+import {
+  Crosshair,
+  Footprints,
+  Loader2,
+  RotateCcw,
+  ScanSearch,
+  Sparkles,
+  Users,
+  X,
+} from 'lucide-react'
 import { Button } from '@/components/ui/button'
-import { loadClipTracks, saveClipTracks, type ChartMeta } from '../data/clipTracks'
+import { loadClipTracks, saveClipTracks, type ChartMeta, type StoredAuto } from '../data/clipTracks'
+import {
+  autoPlay,
+  NeedsTap,
+  SkipPlay,
+  SNAP_SEARCH_SECONDS,
+  type AutoPlay,
+  type TeamColors,
+} from '../film/autoPlay'
+import { AutoChartCard } from './AutoChartCard'
+import { corrected, playerName } from './autoChartLabels'
+import { autoChart } from '../vision/autoChart'
+import { storedFromRun, type AutoStatus } from './useAutoCharting'
 import type { FormationTemplate } from '../diagram/templates'
 import { fieldConfig, type HashRule } from '../field/fieldConfig'
 import { findSnap } from '../vision/autoSnap'
@@ -44,6 +65,9 @@ import {
   type TrackResult,
 } from '../vision/track'
 import { decodeTracks, encodeTracks, TracksTooLargeError } from '../vision/trackStore'
+import { FieldFollower } from '../vision/fieldFollow'
+import { fullSizeH, homographyAt, scaledH } from '../film/trackTest'
+import type { SampledFrame } from '../vision/decode'
 import { formatClipTime, playName, snapFromTime, type ChartClip } from './chartClips'
 import { offenseFormations, startChart, type ChartStart } from './chartStart'
 import type { ClipControls, ClipMedia } from './ClipPlayer'
@@ -56,13 +80,11 @@ import {
   trackMarkers,
 } from './trackPlay'
 
-type Step = 'idle' | 'finding' | 'propose' | 'calibrate' | 'ball' | 'seed' | 'tracking' | 'review'
+type Step =
+  'idle' | 'auto' | 'finding' | 'propose' | 'calibrate' | 'ball' | 'seed' | 'tracking' | 'review'
 
 /** The last calibration accepted per camera angle in this tab: the next clip starts from it. */
 const lastCalibration = new Map<string, Mat3>()
-
-/** Seconds of the clip searched for the snap (a Hudl clip starts just before it). */
-const SNAP_SEARCH_SECONDS = 4
 
 /** Players found in a frame, in field yards. */
 function playersInYards(H: Mat3, frame: FrameDetections | null): Point[] {
@@ -139,6 +161,9 @@ export function useClipTracking({
   templates,
   onTracked,
   onSnap,
+  auto,
+  colors,
+  defaultHashRule,
 }: {
   clip: ChartClip
   media: ClipMedia | null
@@ -152,9 +177,15 @@ export function useClipTracking({
   onTracked: (play: TrackedPlay) => void
   /** Record the snap found from player motion, ms inside the clip. */
   onSnap: (snapMs: number) => void
+  /** What "Chart every play" found for this clip, if it ran. */
+  auto?: AutoStatus | undefined
+  /** The game's jersey colours, from when it was loaded. */
+  colors?: TeamColors | null
+  /** The game's hash marks, from when it was loaded. */
+  defaultHashRule?: HashRule
 }): ClipTracking {
   const [step, setStep] = useState<Step>('idle')
-  const [hashRule, setHashRule] = useState<HashRule>('NFHS')
+  const [hashRule, setHashRule] = useState<HashRule>(defaultHashRule ?? 'NFHS')
   const [cal, setCal] = useState(() => initialCalibration())
   const [calibration, setCalibration] = useState<{ H: Mat3; angle: string } | null>(null)
   const [direction, setDirection] = useState<1 | -1>(1)
@@ -172,6 +203,13 @@ export function useClipTracking({
   const [chosen, setChosen] = useState<ChartStart | null>(null)
   const [early, setEarly] = useState<FrameDetections[]>([])
   const [busy, setBusy] = useState(false)
+  /** The field fit of every tracked frame (the camera pans and zooms through a play). */
+  const [frameFits, setFrameFits] = useState<{ times: number[]; Hs: Mat3[] } | null>(null)
+  const [show, setShow] = useState({ offense: true, defense: true, routes: true, lines: true })
+  const [autoSaved, setAutoSaved] = useState<StoredAuto | null>(null)
+  const [autoT, setAutoT] = useState(0)
+  /** The labels to show: this session's, or what "Chart every play" left when it stopped. */
+  const labelsNow = autoSaved ?? (auto?.state === 'needs' ? auto.saved : null)
   const frameImage = useRef<ImageData | null>(null)
   const detectorRef = useRef<Promise<Detector> | null>(null)
 
@@ -194,6 +232,7 @@ export function useClipTracking({
       (row) => {
         if (cancelled || row == null || row.chart == null) return
         setCalibration({ H: row.homography, angle: row.chart.angle })
+        if (row.chart.auto) setAutoSaved(row.chart.auto)
         if (row.chart.snap) {
           setSnap(row.chart.snap)
           setDirection(row.chart.snap.direction)
@@ -317,11 +356,13 @@ export function useClipTracking({
     if (snapT != null) controls.current?.seek(snapT)
   }
 
-  async function beginCalibrate() {
+  /** `at`: the snap to calibrate on, when it was just found and the clip doesn't know it yet. */
+  async function beginCalibrate(at?: number) {
     setError(null)
     setNotice(null)
     setCal((c) => resetTaps(c))
-    if (snapT != null) await controls.current?.seekTo(snapT)
+    const seekTo = at ?? snapT
+    if (seekTo != null) await controls.current?.seekTo(seekTo)
     const image = controls.current?.grabFrame() ?? null
     frameImage.current = image
     const previous =
@@ -415,12 +456,16 @@ export function useClipTracking({
     }
   }
 
-  function finish(tracked: TrackResult, spot: SnapSpot) {
+  function finish(tracked: TrackResult, spot: SnapSpot, labels: StoredAuto | null = autoSaved) {
+    const formation =
+      (labels?.chart ? (corrected(labels, 'formation') ?? labels.chart.formation) : null) ??
+      current.formation
+    const side = clip.side == null && labels?.oursOn ? labels.oursOn : chartedSide(clip.side)
     const play = tracksToSource(tracked, {
       snap: spot,
-      side: chartedSide(clip.side),
+      side,
       name: playName(clip),
-      ...(current.formation ? { formation: current.formation } : {}),
+      ...(formation ? { formation } : {}),
     })
     setWarnings(play.warnings)
     onTracked(play)
@@ -438,23 +483,74 @@ export function useClipTracking({
     try {
       const [d, { sampleFrames }] = await Promise.all([getDetector(), import('../vision/decode')])
       const blob = await media.file.open()
+      // Follow the field frame by frame as the camera pans and zooms, on a smaller copy of each
+      // frame (the fit samples along the lines, so full size isn't needed). Same frames, same
+      // order as the detector gets.
+      const fit = { times: [] as number[], Hs: [] as Mat3[] }
+      const H0 = calibration.H
+      let follower: FieldFollower | null = null
+      let canvas: OffscreenCanvas | null = null
+      async function* withFieldFit(src: AsyncIterable<SampledFrame>) {
+        for await (const f of src) {
+          if (f.t >= snapT! - 0.11 && typeof OffscreenCanvas !== 'undefined') {
+            const s = Math.min(1, 960 / f.width)
+            const w = Math.round(f.width * s)
+            const h = Math.round(f.height * s)
+            canvas ??= new OffscreenCanvas(w, h)
+            const ctx = canvas.getContext('2d', { willReadFrequently: true })
+            if (ctx) {
+              ctx.drawImage(f.frame, 0, 0, w, h)
+              if (follower == null) {
+                follower = new FieldFollower(scaledH(H0, s), { cfg })
+                fit.Hs.push(H0)
+              } else {
+                fit.Hs.push(fullSizeH(follower.next(ctx.getImageData(0, 0, w, h)).H, s))
+              }
+              fit.times.push(f.t)
+            }
+          }
+          yield f
+        }
+      }
       const frames = await detectFrames({
-        frames: sampleFrames(blob, { signal: controller.signal }),
+        frames: withFieldFit(sampleFrames(blob, { signal: controller.signal })),
         detector: d,
         snapT,
         signal: controller.signal,
         onProgress: (t) => setProgress({ t, end }),
       })
       if (frames.length === 0) throw new Error('No frames were read after the snap.')
-      const tracked = track(calibration.H, seeds, frames, {
+      const perFrame = fit.Hs.length === frames.length
+      setFrameFits(perFrame ? fit : null)
+      const tracked = track(perFrame ? (_f, i) => fit.Hs[i]! : H0, seeds, frames, {
         snapT,
         ...(linemenFixed ? { modes: LINEMEN_ON_TEMPLATE } : {}),
       })
       setResult(tracked)
       setRestored(false)
-      finish(tracked, snap)
+      // Name the formation, routes and play type even when a step was done by hand, and note
+      // which steps the coach did.
+      const stopped = labelsNow?.stoppedAt
+      const labels: StoredAuto = {
+        chart: autoChart(tracked, snap),
+        steps: {
+          snap: labelsNow?.steps.snap ?? 'coach',
+          field: stopped === 'field' || !labelsNow ? 'coach' : (labelsNow.steps.field ?? 'film'),
+          ball: 'coach',
+          teams: 'coach',
+          players: 'coach',
+        },
+        ...(stopped ? { stoppedAt: stopped } : {}),
+        notes: labelsNow?.notes ?? [],
+        oursOn: null,
+        corrections: [],
+      }
+      setAutoSaved(labels)
+      // The run finished on this field, so the next clip can start from it.
+      lastCalibration.set(calibration.angle, calibration.H)
+      finish(tracked, snap, labels)
       setStep('review')
-      void persist(calibration.H, { angle: calibration.angle, snap }, tracked)
+      void persist(calibration.H, { angle: calibration.angle, snap, auto: labels }, tracked)
     } catch (err) {
       if (err instanceof DOMException && err.name === 'AbortError') {
         setStep('seed')
@@ -464,6 +560,117 @@ export function useClipTracking({
       }
     } finally {
       setProgress(null)
+      setAbort(null)
+    }
+  }
+
+  /** Take what the no-tap run found: the play goes straight to review. */
+  function adopt(run: AutoPlay, saved: StoredAuto) {
+    const H = run.H0
+    const angle = media?.angle ?? 'Wide'
+    setHashRule(run.hashRule)
+    lastCalibration.set(angle, H)
+    setCalibration({ H, angle })
+    setSnap(run.spot)
+    setDirection(run.spot.direction)
+    setSeeds(run.seeds)
+    setResult(run.tracks)
+    setFrameFits(run.fits)
+    setAutoSaved(saved)
+    setRestored(false)
+    setStep('review')
+    finish(run.tracks, run.spot, saved)
+  }
+
+  // "Chart every play" finished this clip while it was open, or before it was opened.
+  const adopted = useRef<AutoPlay | null>(null)
+  useEffect(() => {
+    if (auto?.state === 'done' && adopted.current !== auto.run) {
+      adopted.current = auto.run
+      adopt(auto.run, auto.saved)
+    }
+    // adopt reads the latest state; only a new run should trigger it.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [auto])
+
+  function saveAuto(next: StoredAuto) {
+    setAutoSaved(next)
+    if (calibration) {
+      void persist(calibration.H, { angle: calibration.angle, snap, auto: next }, result)
+    }
+  }
+
+  async function chartForMe() {
+    if (media == null) return
+    setError(null)
+    setNotice(null)
+    setStep('auto')
+    setAutoT(0)
+    const controller = new AbortController()
+    setAbort(controller)
+    try {
+      const [d, { sampleFrames }] = await Promise.all([getDetector(), import('../vision/decode')])
+      const blob = await media.file.open()
+      const previous =
+        calibration?.angle === media.angle ? calibration.H : lastCalibration.get(media.angle)
+      const run = await autoPlay({
+        frames: sampleFrames(blob, { signal: controller.signal }),
+        reopen: () => sampleFrames(blob, { signal: controller.signal }),
+        detector: d,
+        cfg,
+        colors: colors ?? null,
+        snapT,
+        previousH: previous ?? null,
+        onProgress: setAutoT,
+      })
+      if (snapT == null) onSnap(snapFromTime(clip, run.snapT))
+      const saved = storedFromRun(run)
+      adopt(run, saved)
+      void persist(run.H0, { angle: media.angle, snap: run.spot, auto: saved }, run.tracks)
+    } catch (err) {
+      if (err instanceof DOMException && err.name === 'AbortError') {
+        setStep('idle')
+      } else if (err instanceof SkipPlay) {
+        setStep('idle')
+        setNotice(err.message)
+      } else if (err instanceof NeedsTap) {
+        setAutoSaved({
+          chart: null,
+          steps: {},
+          stoppedAt: err.step,
+          notes: [err.message],
+          oursOn: null,
+          corrections: [],
+        })
+        const { snapT: foundSnap, H0, hashRule: foundRule } = err.partial
+        if (foundSnap != null && snapT == null) onSnap(snapFromTime(clip, foundSnap))
+        // The grid drawn from here on uses the hash marks the run read from the film.
+        if (foundRule) setHashRule(foundRule)
+        // The snap this run found; the clip's own may still be the old one.
+        const snapAt = foundSnap ?? snapT
+        if (err.step === 'snap') {
+          setStep('idle')
+          setError(
+            `${err.message} Step to the snap and press Set snap, then Chart it for me again.`,
+          )
+        } else if (err.step === 'field') {
+          setNotice(`${err.message} Tap the four points once; the rest is still automatic.`)
+          await beginCalibrate(snapAt ?? undefined)
+        } else if (H0) {
+          // Not saved for the next play yet: only a finished run or the coach's accept does that.
+          setCalibration({ H: H0, angle: media.angle })
+          if (snapAt != null) await controls.current?.seekTo(snapAt)
+          setNotice(`${err.message} Tap the ball at the snap.`)
+          setStep('ball')
+        } else {
+          setStep('idle')
+          setError(err.message)
+        }
+      } else {
+        setStep('idle')
+        setError(message(err, 'Charting this play failed.'))
+      }
+    } finally {
       setAbort(null)
     }
   }
@@ -525,12 +732,27 @@ export function useClipTracking({
       )
     }
     if (step === 'review' && result) {
+      const H = (frameFits && homographyAt(frameFits.times, frameFits.Hs, time)) ?? calibration.H
+      const shown = (tone: string) =>
+        tone === 'offense' ? show.offense : tone === 'defense' ? show.defense : true
       return (
         <FieldMarkersOverlay
           frame={frame}
-          H={calibration.H}
-          anchor={anchor}
-          markers={trackMarkers(result, time)}
+          H={H}
+          anchor={visibleAnchor(H, m)}
+          markers={trackMarkers(result, time).filter((mk) => shown(mk.tone))}
+          trails={
+            show.routes
+              ? result.players
+                  .filter((p) => shown(p.team) && p.mode === 'track')
+                  .map((p) => ({
+                    id: p.id,
+                    tone: p.team,
+                    points: p.points.filter((q) => q.t <= time && q.state !== 'lost'),
+                  }))
+              : []
+          }
+          {...(show.lines ? { grid: cfg } : {})}
         />
       )
     }
@@ -541,6 +763,20 @@ export function useClipTracking({
   const wrongAngle = calibration != null && media != null && !onAngle && step !== 'calibrate'
 
   const body = (() => {
+    if (step === 'auto') {
+      const end = (clip.endMs - clip.startMs) / 1000 || 1
+      return (
+        <div className="flex flex-wrap items-center gap-3">
+          <Loader2 className="size-4 animate-spin" />
+          <span className="text-sm tabular-nums" role="status">
+            Charting this play… {Math.round(Math.min(1, autoT / end) * 100)}%
+          </span>
+          <Button size="sm" variant="ghost" onClick={() => abort?.abort()}>
+            <X /> Stop
+          </Button>
+        </div>
+      )
+    }
     if (step === 'finding') {
       return (
         <div className="flex flex-wrap items-center gap-3">
@@ -722,6 +958,46 @@ export function useClipTracking({
               ? 'Tracked before. The dots on the clip follow each player as it plays.'
               : 'Tracked. The play is in the editor; check the flagged waypoints.'}
           </p>
+          {autoSaved ? (
+            <AutoChartCard
+              auto={autoSaved}
+              onChange={(next) => {
+                saveAuto(next)
+                if (result && snap) finish(result, snap, next)
+              }}
+              names={playerName}
+            />
+          ) : null}
+          <div
+            className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs"
+            role="group"
+            aria-label="Show on the film"
+          >
+            <span className="text-muted-foreground">Show</span>
+            {(
+              [
+                ['offense', 'Offense'],
+                ['defense', 'Defense'],
+                ['routes', 'Routes'],
+                ['lines', 'Field lines'],
+              ] as const
+            ).map(([key, label]) => (
+              <label key={key} className="flex items-center gap-1">
+                <input
+                  type="checkbox"
+                  checked={show[key]}
+                  onChange={(e) => setShow((v) => ({ ...v, [key]: e.target.checked }))}
+                />
+                {label}
+              </label>
+            ))}
+          </div>
+          {frameFits ? (
+            <p className="text-xs text-muted-foreground">
+              The field is followed frame by frame, so dots stay put when the camera pans. If the
+              faint lines slide off the paint, the dots there are off too.
+            </p>
+          ) : null}
           {warnings.length > 0 ? (
             <ul className="list-disc pl-5 text-xs text-muted-foreground">
               {warnings.map((w) => (
@@ -756,13 +1032,20 @@ export function useClipTracking({
     return (
       <>
         <p className="text-sm text-muted-foreground">
-          Let the computer draw this play: calibrate the field, line up the 22, and it follows them
-          through the clip. Everything runs on this computer.
+          Let the computer chart this play: it finds the snap, reads the field from the paint,
+          follows all 22 and names the formation, routes and play type. You check it. Everything
+          runs on this computer.
         </p>
+        {labelsNow?.stoppedAt ? (
+          <AutoChartCard auto={labelsNow} onChange={setAutoSaved} names={playerName} />
+        ) : null}
         <div className="flex flex-wrap gap-2">
+          <Button size="sm" disabled={media == null} onClick={() => void chartForMe()}>
+            <Sparkles /> Chart it for me
+          </Button>
           <Button
             size="sm"
-            variant={needsSnap ? 'default' : 'outline'}
+            variant="outline"
             disabled={media == null}
             onClick={() => void findTheSnap()}
           >
@@ -770,10 +1053,11 @@ export function useClipTracking({
           </Button>
           <Button
             size="sm"
+            variant="outline"
             disabled={needsSnap || media == null}
             onClick={() => void beginCalibrate()}
           >
-            <ScanSearch /> Track this play
+            <ScanSearch /> Track by hand
           </Button>
           {calibration != null && onAngle ? (
             <Button
@@ -792,7 +1076,7 @@ export function useClipTracking({
         </div>
         {needsSnap ? (
           <p className="text-xs text-muted-foreground">
-            Set the snap first, or let it find the moment the players start moving.
+            Tracking by hand needs the snap first; Chart it for me finds it.
           </p>
         ) : null}
       </>

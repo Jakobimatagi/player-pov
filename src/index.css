@@ -2222,3 +2222,171 @@
   background: transparent;
   color: var(--foreground);
 }
+
+/* Daily Read game feel: the camera, the result stamp, confetti and shakes (src/daily/motion.tsx).
+   Every move is off when the device asks for less motion. */
+@layer components {
+  .dr-camera {
+    transform-origin: 50% 100%;
+    transition: transform 650ms cubic-bezier(0.22, 1, 0.36, 1);
+    will-change: transform;
+  }
+  .dr-camera[data-cam='presnap'] {
+    transform: perspective(1100px) rotateX(16deg) scale(1.02);
+  }
+  .dr-camera[data-cam='live'] {
+    transform: perspective(900px) rotateX(30deg) scale(1.1);
+    transition-duration: 450ms;
+  }
+  .dr-camera[data-cam='flight'] {
+    transform: perspective(1000px) rotateX(24deg) scale(1.06);
+    transition-duration: 900ms;
+  }
+  .dr-shake {
+    animation: dr-shake 420ms cubic-bezier(0.36, 0.07, 0.19, 0.97) both;
+  }
+  .dr-stamp {
+    animation: dr-stamp 520ms cubic-bezier(0.2, 0.9, 0.3, 1.2) both;
+  }
+  .dr-pop {
+    animation: dr-pop 480ms cubic-bezier(0.2, 0.9, 0.3, 1.3) both;
+  }
+  .dr-rise {
+    animation: dr-rise 420ms ease-out both;
+  }
+  .dr-cadence {
+    animation: dr-cadence 320ms ease-out both;
+  }
+  .dr-confetti {
+    position: absolute;
+    top: 45%;
+    left: 50%;
+    width: 0.5rem;
+    height: 0.85rem;
+    border-radius: 2px;
+    animation: dr-confetti var(--dur, 1300ms) cubic-bezier(0.15, 0.6, 0.4, 1) var(--delay, 0ms) both;
+  }
+  .dr-pressure {
+    box-shadow: inset 0 0 3rem 0.5rem color-mix(in oklab, var(--destructive) 70%, transparent);
+    transition: opacity 120ms linear;
+  }
+  .dr-lit {
+    animation: dr-lit 700ms ease-in-out infinite alternate;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .dr-camera,
+    .dr-camera[data-cam] {
+      transform: none;
+      transition: none;
+    }
+    .dr-shake,
+    .dr-stamp,
+    .dr-pop,
+    .dr-rise,
+    .dr-cadence,
+    .dr-lit {
+      animation: none;
+    }
+    .dr-confetti {
+      display: none;
+    }
+  }
+}
+
+@keyframes dr-shake {
+  10%,
+  90% {
+    translate: -2px 1px;
+  }
+  20%,
+  80% {
+    translate: 4px -2px;
+  }
+  30%,
+  50%,
+  70% {
+    translate: -6px 2px;
+  }
+  40%,
+  60% {
+    translate: 6px -1px;
+  }
+}
+
+@keyframes dr-stamp {
+  0% {
+    opacity: 0;
+    transform: scale(2.6) rotate(-8deg);
+  }
+  55% {
+    opacity: 1;
+    transform: scale(0.94) rotate(-4deg);
+  }
+  75% {
+    transform: scale(1.05) rotate(-4deg);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1) rotate(-4deg);
+  }
+}
+
+@keyframes dr-pop {
+  0% {
+    opacity: 0;
+    transform: scale(0.6);
+  }
+  60% {
+    opacity: 1;
+    transform: scale(1.08);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+@keyframes dr-rise {
+  from {
+    opacity: 0;
+    transform: translateY(0.6rem);
+  }
+}
+
+@keyframes dr-cadence {
+  0% {
+    opacity: 0;
+    transform: scale(1.7);
+  }
+  40% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(0.96);
+  }
+}
+
+@keyframes dr-confetti {
+  0% {
+    opacity: 1;
+    transform: translate(0, 0) rotate(0deg);
+  }
+  35% {
+    opacity: 1;
+    transform: translate(calc(var(--dx) * 0.65), var(--up)) rotate(calc(var(--rot) * 0.4));
+  }
+  100% {
+    opacity: 0;
+    transform: translate(var(--dx), var(--fall)) rotate(var(--rot));
+  }
+}
+
+@keyframes dr-lit {
+  from {
+    stroke-opacity: 1;
+  }
+  to {
+    stroke-opacity: 0.35;
+  }
+}

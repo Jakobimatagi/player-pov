@@ -225,6 +225,16 @@ export function ChartImportPage() {
               Drop the zip or its folder here. The clips are read on this computer and never
               uploaded; only the breakdown and each clip&apos;s fingerprint are saved.
             </p>
+            <p className="text-sm text-muted-foreground">
+              Have one long game video instead?{' '}
+              <Link
+                to="/chart/cut"
+                className="font-medium text-foreground underline underline-offset-2"
+              >
+                Cut it into plays
+              </Link>
+              .
+            </p>
           </div>
           <div className="flex flex-wrap justify-center gap-2">
             <label

@@ -10,6 +10,7 @@ import { HomePage, SessionLayout, WatchPage } from './HomeGate'
 import { NotFoundPage, RouteErrorPage } from './NotFoundPage'
 import { ChartPage } from '../chart/ChartPage'
 import { ChartImportPage } from '../film/ChartImportPage'
+import { CutGamePage } from '../film/CutGamePage'
 import { FilmPage } from '../film/FilmPage'
 import { PlaybookPage } from '../playbook/PlaybookPage'
 import { PlaySheetPage } from '../playsheet/PlaySheetPage'
@@ -58,6 +59,8 @@ const router = createBrowserRouter([
       { path: '/playbook', element: <PlaybookPage /> },
       { path: '/film', element: <FilmPage /> },
       { path: '/chart', element: <ChartImportPage /> },
+      // Cut a whole-game video into one clip per play, on the coach's computer.
+      { path: '/chart/cut', element: <CutGamePage /> },
       { path: '/chart/:gameId', element: <ChartPage /> },
       { path: '/plays/:playId', element: <PlaySheetPage /> },
       { path: '/plays/:playId/reps', element: <RepsPage /> },

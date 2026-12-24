@@ -441,12 +441,19 @@ interface Live {
 const BLOCKED = 1e9
 
 /**
+ * Image → field for each frame: one matrix for the whole clip (the snap calibration, right for a
+ * locked-off camera), or a function giving each frame its own (from `FieldFollower`, for a camera
+ * that pans and zooms).
+ */
+export type FrameHomography = Mat3 | ((frame: FrameDetections, index: number) => Mat3)
+
+/**
  * Track the seeded players through the clip. `frames` must be in time order; `H` maps video
- * pixels to field yards (from `calibrate`). Returns one point per frame per player, from the
- * snap on, and the stretches where each player was lost.
+ * pixels to field yards (from `calibrate`), for the whole clip or per frame. Returns one point
+ * per frame per player, from the snap on, and the stretches where each player was lost.
  */
 export function track(
-  H: Mat3,
+  H: FrameHomography,
   seeds: readonly SeedPlayer[],
   frames: readonly FrameDetections[],
   options: TrackOptions = {},
@@ -477,11 +484,12 @@ export function track(
   })
 
   let prevT = snapT
-  for (const frame of frames) {
+  for (const [index, frame] of frames.entries()) {
     if (frame.t < snapT) continue
     const dt = Math.max(0, frame.t - prevT)
     prevT = frame.t
-    const dets = projectDetections(H, frame.detections, o)
+    const frameH = typeof H === 'function' ? H(frame, index) : H
+    const dets = projectDetections(frameH, frame.detections, o)
 
     // Predict, and work out where each row sits this frame.
     const rows = live.map((p) => {
