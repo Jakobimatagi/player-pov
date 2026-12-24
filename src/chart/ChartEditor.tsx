@@ -16,7 +16,7 @@ import {
   type LegRef,
   type PlayerRef,
 } from '../editor/state'
-import type { Folder } from '../playbook/folders'
+import { breadcrumb, type Folder } from '../playbook/folders'
 import { WeakPointNav } from '../editor/WeakPointNav'
 import type { TrackedPlay } from '../vision/toSource'
 import { playName, type ChartClip } from './chartClips'
@@ -424,7 +424,10 @@ export function ChartEditor({
         {state.playId == null && !demo ? (
           <div className="grid gap-1.5">
             <label htmlFor="chart-folder" className="text-sm font-medium">
-              File in <span className="font-normal text-muted-foreground">(optional)</span>
+              Add to a folder{' '}
+              <span className="font-normal text-muted-foreground">
+                (a scout pack section, or any playbook folder)
+              </span>
             </label>
             <select
               id="chart-folder"
@@ -433,17 +436,32 @@ export function ChartEditor({
               className={FIELD}
             >
               <option value="">No folder</option>
-              {liveFolders.map((f) => (
-                <option key={f.id} value={f.id}>
-                  {f.name}
-                </option>
-              ))}
+              {liveFolders
+                .map((f) => ({
+                  id: f.id,
+                  path: breadcrumb(folders, f.id)
+                    .map((b) => b.name)
+                    .join(' › '),
+                }))
+                .sort((a, b) => a.path.localeCompare(b.path))
+                .map((f) => (
+                  <option key={f.id} value={f.id}>
+                    {f.path}
+                  </option>
+                ))}
             </select>
           </div>
         ) : null}
         <div className="flex flex-wrap items-center gap-2">
           <Button type="button" disabled={saving} onClick={() => void save()}>
-            <Save /> {saving ? 'Saving…' : state.playId == null ? 'Save play' : 'Save new version'}
+            <Save />{' '}
+            {saving
+              ? 'Saving…'
+              : state.playId != null
+                ? 'Save new version'
+                : folderId
+                  ? 'Save to folder'
+                  : 'Save play'}
           </Button>
           {state.playId != null ? (
             <Button

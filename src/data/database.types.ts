@@ -473,6 +473,9 @@ export type Database = {
           folder_id: string | null
           title: string
           opponent: string | null
+          our_color: string | null
+          our_team: string | null
+          their_color: string | null
           game_date: string | null
           source: FilmSource
           duration_ms: number | null
@@ -486,6 +489,9 @@ export type Database = {
           folder_id?: string | null
           title: string
           opponent?: string | null
+          our_color?: string | null
+          our_team?: string | null
+          their_color?: string | null
           game_date?: string | null
           source?: FilmSource
           created_by?: string | null
@@ -494,6 +500,9 @@ export type Database = {
           folder_id?: string | null
           title?: string
           opponent?: string | null
+          our_color?: string | null
+          our_team?: string | null
+          their_color?: string | null
           game_date?: string | null
           status?: FilmStatus
         }

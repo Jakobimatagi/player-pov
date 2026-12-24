@@ -6,6 +6,9 @@
  * The jsonb also carries how the clip was charted (`chart`: the angle that was calibrated and
  * the snap spot), so opening the clip again redraws the grid and rebuilds the play.
  */
+import type { AutoStep, StepSource } from '../film/autoPlay'
+import type { AutoChart, ChartCorrection } from '../vision/autoChart'
+import type { AiResponse } from '../film/aiPass'
 import type { Mat3 } from '../vision/calibrate'
 import type { SnapSpot } from '../vision/seed'
 import type { StoredTracks } from '../vision/trackStore'
@@ -17,6 +20,31 @@ export interface ChartMeta {
   angle: string
   /** Null until the coach has tapped the ball at the snap. */
   snap: SnapSpot | null
+  /** What charting the play with no taps found, and the coach's fixes to it. */
+  auto?: StoredAuto
+}
+
+/** The no-tap run's labels, how each step got done, and the coach's corrections. */
+export interface StoredAuto {
+  chart: AutoChart | null
+  steps: Partial<Record<AutoStep, StepSource>>
+  /** The step that stopped the run for a tap, if one did. */
+  stoppedAt?: AutoStep
+  notes: string[]
+  oursOn: 'offense' | 'defense' | null
+  corrections: ChartCorrection[]
+  /** Clip seconds of the snap the run used. */
+  snapT?: number
+  /** A model's second look at the play, when one ran. Rows saved before it have none. */
+  ai?: StoredAi
+}
+
+export interface StoredAi {
+  /** The model that answered, as its reader names it. */
+  model: string
+  /** When it answered, ISO 8601. */
+  at: string
+  response: AiResponse
 }
 
 export interface ClipTracksRow {
@@ -109,4 +137,26 @@ export async function saveClipTracks(input: {
     .from('clip_tracks')
     .insert({ clip_id: input.clipId, team_id: input.teamId, ...row })
   if (error) throw new Error(error.message)
+}
+
+/**
+ * Adds a model's answer to a clip's saved auto chart, keeping everything else in the row as it
+ * is now (a coach's corrections made since the run included). No-op when the row has no auto
+ * chart.
+ */
+export async function saveClipAi(input: {
+  clipId: string
+  teamId: string
+  ai: StoredAi
+}): Promise<void> {
+  const row = await loadClipTracks(input.clipId)
+  const chart = row?.chart
+  if (!row || !chart?.auto) return
+  await saveClipTracks({
+    clipId: input.clipId,
+    teamId: input.teamId,
+    homography: row.homography,
+    chart: { ...chart, auto: { ...chart.auto, ai: input.ai } },
+    tracks: row.tracks,
+  })
 }

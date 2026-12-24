@@ -31,6 +31,8 @@ interface Props {
   markers: readonly FieldMarker[]
   /** Faint field grid under the markers, so the coach can see the calibration still fits. */
   grid?: FieldConfig
+  /** Paths drawn under the markers (where each player has been), in yards. */
+  trails?: readonly { id: string; tone: MarkerTone; points: readonly Point[] }[]
   draggable?: boolean
   onMove?: (id: string, at: Point) => void
   onTap?: (at: Point) => void
@@ -49,6 +51,7 @@ export function FieldMarkersOverlay({
   anchor,
   markers,
   grid,
+  trails = [],
   draggable = false,
   onMove,
   onTap,
@@ -111,6 +114,22 @@ export function FieldMarkersOverlay({
             points={line.points.map((p) => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' ')}
           />
         ))}
+      </g>
+      <g fill="none" strokeLinecap="round" strokeLinejoin="round" opacity={0.85}>
+        {trails.map((t) => {
+          const pts = t.points
+            .map((p) => projectW(toImage, p))
+            .filter((q) => q.w > 0 && Number.isFinite(q.x) && Number.isFinite(q.y))
+          if (pts.length < 2) return null
+          return (
+            <polyline
+              key={t.id}
+              points={pts.map((q) => `${q.x.toFixed(1)},${q.y.toFixed(1)}`).join(' ')}
+              stroke={TONE[t.tone]}
+              strokeWidth={2 * unit}
+            />
+          )
+        })}
       </g>
       {markers.map((m) => {
         const q = projectW(toImage, m.at)
