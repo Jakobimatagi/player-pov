@@ -9,7 +9,7 @@ export const Ball = forwardRef<Mesh>(function Ball(_props, ref) {
   const color = useThemePalette().field.ball
   return (
     <mesh ref={ref} geometry={geometry} frustumCulled={false}>
-      <meshBasicMaterial color={color} />
+      <meshBasicMaterial color={color} vertexColors />
     </mesh>
   )
 })

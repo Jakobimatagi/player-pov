@@ -16,8 +16,13 @@ export interface NumberAnchor {
 
 export interface PlayerVisual {
   geometry: BufferGeometry
+  /** Fewer triangles for the low quality tiers, and for shadows. */
+  liteGeometry?: BufferGeometry
+  numberGeometry: BufferGeometry
+  /** Raycast stand-in, before `pickScale`. */
+  pickGeometry: BufferGeometry
   createMaterial(team: Team): Material
-  numberAnchor: NumberAnchor
+  createShadowMaterial?(): Material
   pickScale: number
   povHideRadius: number
 }
@@ -114,12 +119,22 @@ export function createPickMaterial(): Material {
   })
 }
 
+const boxGeometry = buildBoxGeometry()
+
+/** Where the box player wears his number. */
+export const BOX_NUMBER_ANCHOR: NumberAnchor = {
+  chestHeight: 1.35,
+  backOffset: 0.32,
+  frontOffset: 0.32,
+}
+
 export const boxVisual: PlayerVisual = {
-  geometry: buildBoxGeometry(),
+  geometry: boxGeometry,
+  numberGeometry: createNumberGeometry(BOX_NUMBER_ANCHOR),
+  pickGeometry: boxGeometry,
   createMaterial(team) {
     return new MeshBasicMaterial({ color: TEAM_COLOR[team], vertexColors: true })
   },
-  numberAnchor: { chestHeight: 1.35, backOffset: 0.32, frontOffset: 0.32 },
   pickScale: 1.5,
   povHideRadius: 0.4,
 }

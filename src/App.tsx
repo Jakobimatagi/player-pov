@@ -32,9 +32,9 @@ import { GestureInput } from './scene/GestureInput'
 import { Players } from './scene/Players'
 import { RouteLines } from './scene/RouteLines'
 import { Sky } from './scene/Sky'
+import { Stadium } from './scene/Stadium'
 import { CameraBar, HopChips } from './ui/CameraBar'
-import { FacemaskOverlay } from './ui/FacemaskOverlay'
-import { cameraState, notePlay, startAsPlayer, subscribeCamera } from './camera/cameraState'
+import { cameraState, notePlay, startAsPlayer } from './camera/cameraState'
 import { watchLabel } from './ui/watchLabel'
 import { watchUrl } from './play/lookChoice'
 import { startIndex } from './viewer/access'
@@ -131,8 +131,8 @@ export function App() {
   const lossRef = useRef(loss)
   const perfMode = new URLSearchParams(window.location.search).get('perf') === '1'
   const [qualityLevel, setQualityLevel] = useState(qualityState.level)
-  const [camMode, setCamMode] = useState(cameraState.mode)
-  const [attached, setAttached] = useState(cameraState.attached)
+  // Fixed for the life of the canvas, so it follows the tier the device started on.
+  const [smoothEdges] = useState(() => qualityState.level === 0)
   const dpr = useCappedDpr(QUALITY_LADDER[qualityLevel]?.dpr ?? 1.25)
 
   const commitLoss = useCallback((next: ContextLossState) => {
@@ -143,15 +143,6 @@ export function App() {
   useEffect(() => {
     exposeDevClock()
   }, [])
-
-  useEffect(
-    () =>
-      subscribeCamera(() => {
-        setCamMode(cameraState.mode)
-        setAttached(cameraState.attached)
-      }),
-    [],
-  )
 
   useEffect(() => {
     if (!perfMode) return
@@ -310,12 +301,15 @@ export function App() {
         dpr={dpr}
         resize={{ debounce: 100 }}
         gl={{
-          antialias: false,
+          antialias: smoothEdges,
+          // Player shadows darken each pixel of turf once.
+          stencil: true,
           powerPreference: 'high-performance',
           failIfMajorPerformanceCaveat: false,
         }}
       >
         <Sky />
+        <Stadium />
         <Field
           config={fieldConfigFromSearch(window.location.search)}
           losX={loaded.play.meta.lineOfScrimmageX}
@@ -436,10 +430,6 @@ export function App() {
         </details>
       )}
       {loss.lost && <ContextLossOverlay heldT={heldT} />}
-      <FacemaskOverlay
-        active={camMode === 'pov'}
-        team={attached >= 0 && loaded.play.teams[attached] === 'defense' ? 'defense' : 'offense'}
-      />
       {perfMode && <PerfOverlay />}
       <span data-testid="play-t" hidden>
         {heldT.toFixed(2)}

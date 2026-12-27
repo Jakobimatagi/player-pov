@@ -3,6 +3,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { cn } from 'cn'
 import { cameraState, notePlay, selectMode, startAsPlayer } from '../camera/cameraState'
 import { fieldConfigFromSearch } from '../field/fieldConfig'
+import { qualityState } from '../gfx/quality'
 import { useCappedDpr } from '../gfx/useCappedDpr'
 import { detectWebGL } from '../gfx/webglSupport'
 import type { CompiledPlay } from '../play/types'
@@ -12,6 +13,7 @@ import { CameraRig } from '../scene/CameraRig'
 import { Field } from '../scene/Field'
 import { Players } from '../scene/Players'
 import { Sky } from '../scene/Sky'
+import { Stadium } from '../scene/Stadium'
 import { NoWebGL } from '../ui/NoWebGL'
 import { COVERAGE_INFO, COVERAGES, type Coverage } from './coverages'
 import { compileSnap, compileThrow } from './playFile'
@@ -80,6 +82,7 @@ export function ReadGame({
   const [record, setRecord] = useState<RoundRecord | null>(null)
   const phaseRef = useRef<Phase>('presnap')
   const thrownRef = useRef<ThrowResult | null>(null)
+  const [smoothEdges] = useState(() => qualityState.level === 0)
   const dpr = useCappedDpr(1.5)
 
   const go = useCallback((next: Phase) => {
@@ -198,12 +201,14 @@ export function ReadGame({
         frameloop="always"
         dpr={dpr}
         gl={{
-          antialias: false,
+          antialias: smoothEdges,
+          stencil: true,
           powerPreference: 'high-performance',
           failIfMajorPerformanceCaveat: false,
         }}
       >
         <Sky />
+        <Stadium />
         <Field
           config={fieldConfigFromSearch('')}
           losX={play.meta.lineOfScrimmageX}

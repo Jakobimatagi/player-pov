@@ -1,16 +1,12 @@
 import { readFileSync } from 'node:fs'
 import { Color } from 'three'
 import { describe, expect, it } from 'vitest'
-import { fieldConfig } from '../src/field/fieldConfig'
 import { compilePlay } from '../src/play/compile'
 import { validatePlay } from '../src/play/load'
 import { MAX_WAYPOINTS } from '../src/play/schema'
 import type { PlayFile, Waypoint } from '../src/play/types'
-import { buildBallGeometry } from '../src/scene/ballGeometry'
 import { TOKEN_COLORS } from '../src/theme/playerColors'
-import { blockyVisual } from '../src/scene/blockyVisual'
-import { buildFieldMarkings, buildGrass, triangleCount } from '../src/scene/fieldMarkings'
-import { createNumberGeometry } from '../src/scene/playerVisual'
+import { triangleCount } from '../src/scene/fieldMarkings'
 import {
   ROUTE_CSS_PX,
   ROUTE_SEGMENT_CAP,
@@ -103,19 +99,12 @@ describe('route ribbons', () => {
     expect(parsed.ok).toBe(true)
     if (!parsed.ok) return
     const routes = triangleCount(buildRouteRibbon(compilePlay(parsed.play)))
-    const scene =
-      triangleCount(buildGrass()) +
-      triangleCount(buildFieldMarkings(fieldConfig())) +
-      triangleCount(blockyVisual.geometry) * 22 +
-      triangleCount(createNumberGeometry(blockyVisual.numberAnchor)) * 22 +
-      triangleCount(buildBallGeometry())
     expect(routes).toBe(180)
-    expect(scene).toBeLessThanOrEqual(6000)
-    expect(scene + routes).toBeLessThanOrEqual(6000)
-    expect(scene + ROUTE_SEGMENT_CAP * 2).toBeLessThanOrEqual(6000)
+    // The rest of the scene has its own budget in tests/budget.test.ts.
+    expect(routes).toBeLessThanOrEqual(ROUTE_SEGMENT_CAP * 2)
   })
 
-  it('keeps a schema-valid play at the waypoint cap within 6000 triangles', () => {
+  it('keeps a schema-valid play at the waypoint cap within the ribbon budget', () => {
     const sample = JSON.parse(
       readFileSync('public/plays/trips-right-vs-cover2.json', 'utf8'),
     ) as PlayFile
@@ -137,17 +126,10 @@ describe('route ribbons', () => {
     expect(atCap.ok).toBe(true)
     if (!atCap.ok) return
     const routes = triangleCount(buildRouteRibbon(compilePlay(atCap.play)))
-    const scene =
-      triangleCount(buildGrass()) +
-      triangleCount(buildFieldMarkings(fieldConfig())) +
-      triangleCount(blockyVisual.geometry) * 22 +
-      triangleCount(createNumberGeometry(blockyVisual.numberAnchor)) * 22 +
-      triangleCount(buildBallGeometry())
     const rawChords = 22 * (MAX_WAYPOINTS - 1)
     expect(rawChords).toBeGreaterThan(ROUTE_SEGMENT_CAP)
     expect(routes).toBeLessThanOrEqual(ROUTE_SEGMENT_CAP * 2)
     expect(routes).toBeLessThan(rawChords * 2)
-    expect(scene + routes).toBeLessThanOrEqual(6000)
 
     const over = structuredClone(sample)
     const first = over.players[0]

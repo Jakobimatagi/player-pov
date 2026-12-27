@@ -5,6 +5,7 @@ import { cameraState } from '../camera/cameraState'
 import {
   createCameraClock,
   createRigState,
+  resolveAttached,
   stepRig,
   tickCameraClock,
   type RigInput,
@@ -12,7 +13,15 @@ import {
 import { hasFeature, perfStats, qualityState } from '../gfx/quality'
 import { clockState } from '../playback/clockState'
 import type { CompiledPlay } from '../play/types'
-import { poseHeading, poseXY, publishedBall } from './framePose'
+import { createHeadMotion, headMotion } from '../camera/headMotion'
+import { prefersStill } from '../lib/motion'
+import { gaitOf, sampleGait } from '../play/gait'
+import { poseEngaged, poseHeading, poseXY, publishedBall } from './framePose'
+import { HelmetView, type HelmetFrame } from './helmetView'
+import { ballHands, createPoseInput, writeOwnArms } from './playerPose'
+
+/** Seconds for the helmet to slide on or off with a camera change. */
+const HELMET_ON = 0.28
 
 /** Perspective for POV and Broadcast, orthographic for Top-down. Priority 1. */
 export function CameraRig({ play }: { play: CompiledPlay }) {
@@ -48,6 +57,23 @@ export function CameraRig({ play }: { play: CompiledPlay }) {
     }),
     [],
   )
+  const helmet = useMemo(() => new HelmetView(), [])
+  const head = useMemo(() => createHeadMotion(), [])
+  const hands = useMemo(() => createPoseInput(), [])
+  const gait = useMemo(() => gaitOf(play), [play])
+  const worn = useMemo<HelmetFrame>(
+    () => ({
+      quaternion: persp.quaternion,
+      fov: 75,
+      aspect: 1,
+      heading: 0,
+      team: 'offense',
+      worn: 0,
+      driftX: 0,
+      driftY: 0,
+    }),
+    [persp],
+  )
   const qb = play.positions.indexOf('QB')
   const qbIndex = qb >= 0 ? qb : 0
 
@@ -56,6 +82,13 @@ export function CameraRig({ play }: { play: CompiledPlay }) {
     cam.up.set(rig.upX, rig.upY, rig.upZ)
     cam.position.set(rig.x, rig.y, rig.z)
     cam.lookAt(rig.lookX, rig.lookY, rig.lookZ)
+    if (cam === persp && worn.worn > 0) {
+      // The rig stays smooth; the head moves on top of it.
+      persp.rotateZ(head.roll * worn.worn)
+      persp.rotateX(head.pitch * worn.worn)
+      persp.translateX(head.side * worn.worn)
+      persp.position.y += head.up * worn.worn
+    }
     if (cam === persp) {
       const aspect = viewHeight === 0 ? 1 : viewWidth / viewHeight
       const aspectChanged = Math.abs(persp.aspect - aspect) > 0.0001
@@ -78,8 +111,38 @@ export function CameraRig({ play }: { play: CompiledPlay }) {
     }
   }
 
+  /** The POV player's stride, head and hands at this moment of the play. */
+  const wear = (dt: number, playT: number) => {
+    const on = cameraState.mode === 'pov' && !rig.usingOrtho
+    const still = prefersStill()
+    const step = still ? 1 : dt / HELMET_ON
+    worn.worn = Math.min(1, Math.max(0, worn.worn + (on ? step : -step)))
+    if (worn.worn <= 0) return
+    const subject = resolveAttached(input)
+    const index = subject >= 0 ? subject : 0
+    sampleGait(gait, index, playT, hands.gait)
+    headMotion(hands.gait, still, head)
+    hands.position = play.positions[index] ?? 'QB'
+    hands.heading = poseHeading[index] ?? 0
+    ballHands(play, index, playT, hands)
+    hands.engaged = poseEngaged[index] ?? 0
+    writeOwnArms(hands, helmet.pose.data)
+    helmet.pose.buffer.needsUpdate = true
+    worn.heading = rig.heading
+    worn.team = play.teams[index] ?? 'offense'
+    worn.driftX = still ? 0 : Math.max(-0.05, Math.min(0.05, hands.gait.turn * 0.02))
+    worn.driftY = still ? 0 : -head.up * 0.35
+  }
+
   const paint = () => {
-    gl.render(scene, shown.current ?? persp)
+    gl.info.autoReset = false
+    gl.info.reset()
+    const cam = shown.current ?? persp
+    gl.render(scene, cam)
+    if (cam !== persp) return
+    worn.fov = persp.fov
+    worn.aspect = persp.aspect
+    helmet.render(gl, worn)
   }
 
   const frame = (now: number, dt: number, playT: number) => {
@@ -108,6 +171,8 @@ export function CameraRig({ play }: { play: CompiledPlay }) {
     input.viewHeight = size.height
     input.transitionUntil = cameraState.transitionUntil
     stepRig(rig, input)
+    wear(clock.stepDt, playT)
+    if (worn.worn > 0 && worn.worn < 1) rig.moving = true
     cameraState.movingRef.current = rig.moving
     apply(size.width, size.height)
     paint()
@@ -119,6 +184,8 @@ export function CameraRig({ play }: { play: CompiledPlay }) {
       perfStats.triangles = gl.info.render.triangles
     })
   }, [gl])
+
+  useEffect(() => () => helmet.dispose(), [helmet])
 
   useLayoutEffect(() => {
     rig.initialized = false

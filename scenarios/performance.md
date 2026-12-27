@@ -1,6 +1,6 @@
 # Performance budget
 
-Phase 1 stays at or under 10 draw calls and 2,500 triangles. The ladder only drops resolution, then distant jersey numbers, then route lines and the camera update rate. Players, the ball, the field markings, and the facemask stay on.
+The scene stays at or under 16 draw calls and 70,000 triangles, or 30,000 on the two low tiers. The ladder drops resolution, then distant jersey numbers and the detailed player bodies, then shadows, route lines and the camera update rate. Players, the ball, the field markings, and the facemask stay on.
 
 `?perf=1` shows the level, draw calls, and triangles, logs a rolling p50/p95 about every 10 seconds, and replays the sample instead of stopping. The first 2 seconds after load, resize, context restore, or returning to the tab are ignored. A hidden tab freezes the sampler.
 
@@ -52,9 +52,9 @@ The Chromebook gate in the design (p95 ≤ 16.6 ms at L0 or L1 on a Celeron with
 - The picture holds still.
 - Moving the time range or pressing Play updates the frame again.
 
-## Scenario 4 — Phase 2 re-gate
+## Scenario 4 — Player and helmet re-gate
 
-**Preconditions:** Blocky players are the default art.
+**Preconditions:** The football-player bodies are the default art.
 
 **Steps:**
 
@@ -63,7 +63,7 @@ The Chromebook gate in the design (p95 ≤ 16.6 ms at L0 or L1 on a Celeron with
 
 **Expected:**
 
-- The overlay shows 6 calls and 3854 tris in Broadcast.
-- The budget test passes: at most 6,000 triangles, and the jersey atlas is the 1024² texture (4 MiB).
-- The facemask does not add a call.
-- `docs/perf.md` records that the Celeron p95 gate and the 10 minute soak were not run on this machine.
+- The overlay shows 11 calls and about 61,000 tris in Broadcast, and 14 calls and about 65,000 in POV, at L0.
+- At L3 it shows about 25,000 tris in POV.
+- The budget test passes.
+- `docs/perf.md` records that no Chromebook or phone was measured.

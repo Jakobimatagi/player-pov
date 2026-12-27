@@ -1,5 +1,6 @@
 /** Quality ladder. Players, the ball, markings, and the facemask are never in this set. */
-export type QualityFeature = 'numbers' | 'distantNumbers' | 'routes' | 'smoothCamera'
+export type QualityFeature =
+  'numbers' | 'distantNumbers' | 'routes' | 'smoothCamera' | 'fullPlayers' | 'shadows'
 
 export interface QualityTier {
   level: 0 | 1 | 2 | 3
@@ -7,12 +8,23 @@ export interface QualityTier {
   features: ReadonlySet<QualityFeature>
 }
 
-const ALL: QualityFeature[] = ['numbers', 'distantNumbers', 'routes', 'smoothCamera']
+const ALL: QualityFeature[] = [
+  'numbers',
+  'distantNumbers',
+  'routes',
+  'smoothCamera',
+  'fullPlayers',
+  'shadows',
+]
 
 export const QUALITY_LADDER: readonly QualityTier[] = [
   { level: 0, dpr: 1.25, features: new Set(ALL) },
   { level: 1, dpr: 1, features: new Set(ALL) },
-  { level: 2, dpr: 0.85, features: new Set<QualityFeature>(['numbers', 'routes', 'smoothCamera']) },
+  {
+    level: 2,
+    dpr: 0.85,
+    features: new Set<QualityFeature>(['numbers', 'routes', 'smoothCamera', 'shadows']),
+  },
   { level: 3, dpr: 0.75, features: new Set<QualityFeature>(['numbers']) },
 ]
 
