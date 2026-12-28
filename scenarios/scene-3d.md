@@ -14,7 +14,8 @@ The field is geometry, not a texture. Open http://127.0.0.1:5173 after `npm run 
 
 - The sky is light blue, deeper overhead.
 - Grass is green with alternating mow stripes, and shows blades near the camera.
-- A crowd in two decks rings the field, past a grey track. It carries no team or sponsor name.
+- It looks like a small high school field: a rust-colored running track, aluminum bleachers on both sides, light poles, team benches, a scoreboard, a brick school, and trees and hills behind. The home bleachers are longer and have a press box. The seats are partly full. Nothing carries a team or sponsor name.
+- In POV, looking fully left or right shows no gap or bare edge.
 - White yard lines, hash marks, and block numbers are crisp edges, not a blurred texture.
 - Yellow goalposts stand on both goal lines.
 
@@ -42,7 +43,7 @@ The field is geometry, not a texture. Open http://127.0.0.1:5173 after `npm run 
 
 ## Scenario 4 — Triangle budget
 
-The budget was 6,000 triangles and 10 meshes while players were eight blocks. It was raised on purpose in December 2026 for the football-player bodies, their shadows, the stadium and the helmet.
+The budget was 6,000 triangles and 10 meshes while players were eight blocks. It was raised on purpose in December 2026 for the football-player bodies, their shadows, the high school field around them and the helmet.
 
 **Steps:**
 
@@ -140,4 +141,4 @@ The budget was 6,000 triangles and 10 meshes while players were eight blocks. It
 - The same time always shows the same stride. A paused play holds still.
 - Defenders backpedal with their legs going backward, and linemen keep a low base with their hands on the man across from them.
 - Feet stay on the turf.
-- Top-down hides the stadium and the shadows, and keeps the plain chart.
+- Top-down hides the bleachers, trees and the shadows, and keeps the plain chart.

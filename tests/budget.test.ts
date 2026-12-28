@@ -12,7 +12,15 @@ import { athleteVisual } from '../src/scene/athleteVisual'
 import { buildFieldMarkings, buildGrass, triangleCount } from '../src/scene/fieldMarkings'
 import { buildLining, buildMask } from '../src/scene/helmetMesh'
 import { buildRouteRibbon } from '../src/scene/routeRibbon'
-import { buildSkyDome, buildStands, buildSurround } from '../src/scene/stadiumMesh'
+import {
+  buildCutouts,
+  buildGrounds,
+  buildSkyDome,
+  buildTreeLine,
+  STANDS,
+  TRACK_IN,
+  TRACK_OUT,
+} from '../src/scene/surroundingsMesh'
 import { FALLBACK_PALETTE } from '../src/theme/palette'
 
 /** The whole scene at the top of the quality ladder, and at the bottom of it. */
@@ -25,14 +33,15 @@ const around =
   triangleCount(buildGrass()) +
   triangleCount(buildFieldMarkings(fieldConfig())) +
   triangleCount(buildSkyDome(FALLBACK_PALETTE.field)) +
-  triangleCount(buildSurround(FALLBACK_PALETTE.field)) +
-  triangleCount(buildStands()) +
+  triangleCount(buildGrounds(FALLBACK_PALETTE.field)) +
+  triangleCount(buildTreeLine()) +
+  triangleCount(buildCutouts()) +
   triangleCount(buildBallGeometry())
 const helmet =
   triangleCount(buildMask(1.6, 0.77)) +
   triangleCount(buildLining(1.6, 0.77)) +
   triangleCount(buildOwnArms())
-/** Bodies, their shadows, numbers, the stadium and the POV player's own helmet. */
+/** Bodies, their shadows, numbers, the field's surroundings and the POV player's own helmet. */
 const fullScene = (players: number) =>
   around +
   helmet +
@@ -83,10 +92,31 @@ describe('scene budget', () => {
       tags('src/scene/Players.tsx') +
       tags('src/scene/Ball.tsx') +
       tags('src/scene/RouteLines.tsx') +
-      tags('src/scene/Stadium.tsx') +
+      tags('src/scene/Surroundings.tsx') +
       // Mask, lining, and the arms of the side being watched.
       3
-    expect(meshes).toBeLessThanOrEqual(18)
+    expect(meshes).toBeLessThanOrEqual(19)
+  })
+})
+
+describe('high school surroundings', () => {
+  it('keeps bleachers, people and trees off the field and the track', () => {
+    expect(STANDS.map((s) => s.side)).toEqual([1, -1])
+    const pos = buildCutouts().getAttribute('position')
+    for (let i = 0; i < pos.count; i += 1) {
+      const people = Math.abs(pos.getX(i)) < 60
+      if (people) expect(Math.abs(pos.getZ(i))).toBeGreaterThan(TRACK_OUT)
+      else expect(pos.getX(i)).toBeGreaterThan(60 + 10)
+    }
+    expect(TRACK_IN).toBeGreaterThan(160 / 3 / 2 + 5)
+  })
+
+  it('seats the same people on every visit, with room to spare', () => {
+    const [a, b] = [buildCutouts(), buildCutouts()].map((g) => g.getAttribute('position').array)
+    expect(a).toEqual(b)
+    const seated = triangleCount(buildCutouts()) / 2 - 1
+    expect(seated).toBeGreaterThan(150)
+    expect(seated).toBeLessThan(700)
   })
 })
 

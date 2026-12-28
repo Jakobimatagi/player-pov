@@ -13,7 +13,7 @@ import { CameraRig } from '../scene/CameraRig'
 import { Field } from '../scene/Field'
 import { Players } from '../scene/Players'
 import { Sky } from '../scene/Sky'
-import { Stadium } from '../scene/Stadium'
+import { Surroundings } from '../scene/Surroundings'
 import { NoWebGL } from '../ui/NoWebGL'
 import { COVERAGE_INFO, COVERAGES, type Coverage } from './coverages'
 import { compileSnap, compileThrow } from './playFile'
@@ -208,7 +208,7 @@ export function ReadGame({
         }}
       >
         <Sky />
-        <Stadium />
+        <Surroundings />
         <Field
           config={fieldConfigFromSearch('')}
           losX={play.meta.lineOfScrimmageX}

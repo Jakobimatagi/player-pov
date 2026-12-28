@@ -32,7 +32,7 @@ import { GestureInput } from './scene/GestureInput'
 import { Players } from './scene/Players'
 import { RouteLines } from './scene/RouteLines'
 import { Sky } from './scene/Sky'
-import { Stadium } from './scene/Stadium'
+import { Surroundings } from './scene/Surroundings'
 import { CameraBar, HopChips } from './ui/CameraBar'
 import { cameraState, notePlay, startAsPlayer } from './camera/cameraState'
 import { watchLabel } from './ui/watchLabel'
@@ -309,7 +309,7 @@ export function App() {
         }}
       >
         <Sky />
-        <Stadium />
+        <Surroundings />
         <Field
           config={fieldConfigFromSearch(window.location.search)}
           losX={loaded.play.meta.lineOfScrimmageX}

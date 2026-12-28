@@ -32,15 +32,15 @@ The p95 gate is unchanged: this SwiftShader run is not a Celeron, and a 10 minut
 
 ## Football players and the helmet (December 2026)
 
-The budget went up on purpose: jointed players, their shadows, a stadium and a 3D facemask replaced the block art and the page overlay.
+The budget went up on purpose: jointed players, their shadows, a high school field with bleachers and a 3D facemask replaced the block art and the page overlay.
 
-|           | L0 and L1                                                                          | L2     | L3     |
-| --------- | ---------------------------------------------------------------------------------- | ------ | ------ |
-| POV       | 14 calls, about 65,000 triangles                                                   | 43,000 | 25,000 |
-| Broadcast | 11 calls, about 61,000 triangles                                                   | 39,000 | 22,000 |
-| Top-down  | 6 calls, about 43,000 triangles                                                    |        |        |
-| Budget    | at most 16 calls and 70,000 triangles                                              |        | 30,000 |
-| Textures  | jersey atlas 1024², crowd 1024×512, turf 512², all RGBA with mipmaps, about 10 MiB |        |        |
+|           | L0 and L1                                                                                                          | L2     | L3     |
+| --------- | ------------------------------------------------------------------------------------------------------------------ | ------ | ------ |
+| POV       | 15 calls, about 67,000 triangles                                                                                   | 45,000 | 27,000 |
+| Broadcast | 12 calls, about 64,000 triangles                                                                                   | 41,000 | 25,000 |
+| Top-down  | 6 calls, about 43,000 triangles                                                                                    |        |        |
+| Budget    | at most 16 calls and 70,000 triangles                                                                              |        | 30,000 |
+| Textures  | jersey atlas 1024², people and scoreboard 1024×512, trees 2048×256, turf 512², all RGBA with mipmaps, about 12 MiB |        |        |
 
 There are no three.js lights and no shadow map. Joint angles are worked out once per player per frame and sent as one 80 byte record each; the vertex shader does the rest. Edges are smoothed (MSAA) only when the device starts at L0.
 
