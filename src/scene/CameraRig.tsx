@@ -15,7 +15,9 @@ import { clockState } from '../playback/clockState'
 import type { CompiledPlay } from '../play/types'
 import { createHeadMotion, headMotion } from '../camera/headMotion'
 import { prefersStill } from '../lib/motion'
+import { gaitRun } from '../play/freeRun'
 import { gaitOf, sampleGait } from '../play/gait'
+import { holdBall } from './holdBall'
 import { poseEngaged, poseHeading, poseXY, publishedBall } from './framePose'
 import { HelmetView, type HelmetFrame } from './helmetView'
 import { ballHands, createPoseInput, writeOwnArms } from './playerPose'
@@ -121,10 +123,12 @@ export function CameraRig({ play }: { play: CompiledPlay }) {
     const subject = resolveAttached(input)
     const index = subject >= 0 ? subject : 0
     sampleGait(gait, index, playT, hands.gait)
+    gaitRun(play, index, playT, hands.gait)
     headMotion(hands.gait, still, head)
     hands.position = play.positions[index] ?? 'QB'
     hands.heading = poseHeading[index] ?? 0
     ballHands(play, index, playT, hands)
+    holdBall(index, hands)
     hands.engaged = poseEngaged[index] ?? 0
     writeOwnArms(hands, helmet.pose.data)
     helmet.pose.buffer.needsUpdate = true

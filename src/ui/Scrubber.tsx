@@ -36,6 +36,8 @@ export function Scrubber({
     const id = window.setInterval(() => {
       setT(clockState.tRef.current)
       setPlaying(clockState.playingRef.current)
+      // A controller can change the speed too.
+      setRate(clockState.rateRef.current)
       const hidden = document.hidden
       if (hidden) onFrameloop('never')
       else if (clockState.playingRef.current || cameraState.movingRef.current) onFrameloop('always')

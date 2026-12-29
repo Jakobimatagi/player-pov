@@ -31,10 +31,11 @@ import { Field } from './scene/Field'
 import { GestureInput } from './scene/GestureInput'
 import { Players } from './scene/Players'
 import { RouteLines } from './scene/RouteLines'
+import { RunDriver } from './scene/RunDriver'
 import { Sky } from './scene/Sky'
 import { Surroundings } from './scene/Surroundings'
 import { CameraBar, HopChips } from './ui/CameraBar'
-import { cameraState, notePlay, startAsPlayer } from './camera/cameraState'
+import { attachPlayer, cameraState, notePlay, startAsPlayer } from './camera/cameraState'
 import { watchLabel } from './ui/watchLabel'
 import { watchUrl } from './play/lookChoice'
 import { startIndex } from './viewer/access'
@@ -47,6 +48,9 @@ import { useRules } from './viewer/useRules'
 import { useViewerAccess } from './viewer/useViewerAccess'
 import { useWatchLooks } from './viewer/useWatchLooks'
 import { Scrubber } from './ui/Scrubber'
+import { PadButtonChip, PadHelp } from './ui/PadHelp'
+import { usePlayOrder } from './viewer/usePlayOrder'
+import { usePlayPad } from './viewer/usePlayPad'
 import { useActivityCapture } from './activity/useActivityCapture'
 import type { ViewerSample } from './activity/meter'
 import { supabase } from './data/supabase'
@@ -245,6 +249,45 @@ export function App() {
     return () => cancelAnimationFrame(frame)
   }, [readyPlay, myIndex, onFrameloop])
 
+  // A controller runs the viewer: sticks in RunDriver, buttons and triggers here.
+  const [padHelp, setPadHelp] = useState(false)
+  const togglePadHelp = useCallback(() => setPadHelp((open) => !open), [])
+  const [padNote, setPadNote] = useState<string | null>(null)
+  useEffect(() => {
+    if (padNote == null) return
+    const id = window.setTimeout(() => setPadNote(null), 2600)
+    return () => window.clearTimeout(id)
+  }, [padNote])
+  const nextInOrder = usePlayOrder(playId, access.teamId)
+  /** The player being watched when Next play was pressed, to stay on him. */
+  const carrySlot = useRef<string | null>(null)
+  usePlayPad(readyPlay, {
+    stepPlay: (dir) => {
+      const step = nextInOrder(dir)
+      if (step == null) {
+        setPadNote(dir > 0 ? 'That’s the last play here' : 'That’s the first play here')
+        return
+      }
+      const slot = readyPlay?.ids[cameraState.attached]
+      if (slot != null) carrySlot.current = slot
+      setPadNote(`Play ${step.at} of ${step.of}: ${step.play.name}`)
+      void navigate(watchUrl(step.play.id), { replace: true, state: { openedKey } })
+    },
+    toggleHelp: togglePadHelp,
+    helpOpen: () => padHelp,
+    say: setPadNote,
+  })
+  useLayoutEffect(() => {
+    const slot = carrySlot.current
+    if (readyPlay == null || slot == null) return
+    carrySlot.current = null
+    if (myIndex >= 0) return
+    const qb = readyPlay.positions.indexOf('QB')
+    notePlay(readyPlay.meta.id, qb >= 0 ? qb : 0)
+    const index = readyPlay.ids.indexOf(slot)
+    if (index >= 0) attachPlayer(index)
+  }, [readyPlay, myIndex])
+
   if (loaded.status === 'ready' && access.kind === 'error') {
     return (
       <div className="fallback" data-testid="access-error">
@@ -316,6 +359,7 @@ export function App() {
           ballY={loaded.play.meta.ballY}
           showSpot={new URLSearchParams(window.location.search).get('spot') === '1'}
         />
+        <RunDriver play={loaded.play} />
         <Players play={loaded.play} />
         <GestureInput play={loaded.play} onFrameloop={onFrameloop} />
         <CameraRig play={loaded.play} />
@@ -361,9 +405,16 @@ export function App() {
           Back to plays
         </button>
       )}
-      <button type="button" className="btn route-toggle" onClick={() => setShowRoutes((v) => !v)}>
-        {showRoutes ? 'Hide routes' : 'Show routes'}
-      </button>
+      <div className="viewer-tools">
+        <PadButtonChip open={padHelp} onToggle={togglePadHelp} />
+        <button type="button" className="btn route-toggle" onClick={() => setShowRoutes((v) => !v)}>
+          {showRoutes ? 'Hide routes' : 'Show routes'}
+        </button>
+      </div>
+      {padHelp && <PadHelp onClose={togglePadHelp} />}
+      <p className="pad-note" role="status" data-testid="pad-note" hidden={padNote == null}>
+        {padNote}
+      </p>
       {access.kind === 'free' && access.staff && savedId != null && access.teamId != null && (
         <>
           <AssignSlots

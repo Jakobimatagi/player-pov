@@ -18,8 +18,9 @@ import type { CompiledPlay } from '../play/types'
 import { yardsToWorld } from '../play/coords'
 import { clockState } from '../playback/clockState'
 import { sampleBall } from '../play/ball'
+import { ballRun, gaitRun, poseRun } from '../play/freeRun'
 import { samplePlayer } from '../play/sample'
-import type { PlayerPose } from '../play/types'
+import type { BallPose, PlayerPose } from '../play/types'
 import { useThemePalette } from '../theme/useScenePalette'
 import { Ball } from './Ball'
 import { poseEngaged, poseHeading, poseVel, poseXY, publishedBall } from './framePose'
@@ -40,6 +41,7 @@ import {
 import { createPickMaterial, type PlayerVisual } from './playerVisual'
 import { gaitOf, sampleGait } from '../play/gait'
 import { TEAM_NUMBER } from '../theme/playerColors'
+import { ballChange, holdBall } from './holdBall'
 
 const matrix = new Matrix4()
 const quaternion = new Quaternion()
@@ -54,6 +56,8 @@ const numberInk = {
   defense: new Color(TEAM_NUMBER.defense),
 }
 const hands = createPoseInput()
+/** The ball once a player run by hand has changed what happens to it. */
+const looseBall: BallPose = { ...publishedBall }
 
 function hiddenIndex(): number {
   if (cameraState.mode !== 'pov') return -1
@@ -158,6 +162,8 @@ function rideThrow(play: CompiledPlay, mesh: Mesh, time: number, poses: Float32A
     if (ball.kind[k] !== 1 || from < 0 || play.positions[from] === 'C') continue
     const since = time - (ball.t0[k] ?? 0)
     if (since < -BALL_COCK || since > RELEASE) continue
+    // He may not have the ball to throw, once a player has left the drawn play.
+    if (ballChange.on && publishedBall.carrierIndex !== (since < 0 ? from : -1)) continue
     const held = since < 0 ? Math.min(1, (since + BALL_COCK) / 0.2) : 1 - since / RELEASE
     const [ahead, up, right] = palm(poses, from * POSE_SIZE, 'right')
     const heading = poseHeading[from] ?? 0
@@ -190,6 +196,8 @@ function placeBall(play: CompiledPlay, mesh: Mesh | null, time: number, poses: F
     return
   }
   const flat = Math.hypot(publishedBall.vx, publishedBall.vy)
+  // A dropped ball lies still.
+  if (flat === 0 && publishedBall.vz === 0) return
   mesh.rotation.set(
     time * SPIRAL * Math.PI * 2,
     Math.atan2(publishedBall.vy, publishedBall.vx),
@@ -256,19 +264,29 @@ export function Players({
   const place = (time: number, dt: number) => {
     for (let i = 0; i < play.count; i += 1) {
       samplePlayer(play, i, time, dt, pose)
+      poseRun(play, i, time, pose)
       poseXY[i * 2] = pose.x
       poseXY[i * 2 + 1] = pose.y
       poseHeading[i] = pose.heading
       poseVel[i * 2] = pose.vx
       poseVel[i * 2 + 1] = pose.vy
     }
+    sampleBall(play, time, poseXY, poseHeading, poseVel, publishedBall)
+    const drawnCarrier = publishedBall.carrierIndex
+    // A carrier the drawn play agrees on is already right, from this frame's own poses.
+    ballChange.on =
+      ballRun(play, time, looseBall) &&
+      (looseBall.carrierIndex < 0 || looseBall.carrierIndex !== drawnCarrier)
+    if (ballChange.on) Object.assign(publishedBall, looseBall)
     for (let i = 0; i < play.count; i += 1) {
       sampleGait(gait, i, time, hands.gait)
+      gaitRun(play, i, time, hands.gait)
       hands.position = play.positions[i] ?? 'WR'
       hands.heading = poseHeading[i] ?? 0
       hands.engaged = engagement(hands.position, nearestAcross(play, i), hands.gait.moved)
       poseEngaged[i] = hands.engaged
       ballHands(play, i, time, hands)
+      holdBall(i, hands)
       writePose(hands, poses.all, i * POSE_SIZE)
     }
     copyPoses(poses.offense, offense, poses.all)
@@ -330,7 +348,6 @@ export function Players({
       numbers.instanceMatrix.needsUpdate = true
       if (numbers.instanceColor != null) numbers.instanceColor.needsUpdate = true
     }
-    sampleBall(play, time, poseXY, poseHeading, poseVel, publishedBall)
     placeBall(play, ballRef.current, time, poses.all)
   }
 
