@@ -265,7 +265,8 @@ export function App() {
     stepPlay: (dir) => {
       const step = nextInOrder(dir)
       if (step == null) {
-        setPadNote(dir > 0 ? 'That’s the last play here' : 'That’s the first play here')
+        if (nextInOrder(dir > 0 ? -1 : 1) == null) setPadNote('No other plays to go to from here')
+        else setPadNote(dir > 0 ? 'That’s the last play' : 'That’s the first play')
         return
       }
       const slot = readyPlay?.ids[cameraState.attached]
