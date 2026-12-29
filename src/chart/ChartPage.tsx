@@ -543,6 +543,10 @@ export function ChartPage() {
               colors={colors}
               hashRule={hashRule}
               onTapsRecorded={() => setTaps(tapStats(readTapLog()))}
+              onStepClip={(dir) => {
+                const next = shown[shown.findIndex((c) => c.id === clip.id) + dir]
+                if (next != null && shown.some((c) => c.id === clip.id)) setClipId(next.id)
+              }}
             />
           )}
         </div>
@@ -571,6 +575,7 @@ function ClipWorkspace({
   auto,
   colors,
   hashRule,
+  onStepClip,
 }: {
   clip: ChartClip
   /** The local file per angle, or null until the export is opened. */
@@ -588,6 +593,8 @@ function ClipWorkspace({
   auto?: AutoStatus | undefined
   colors?: TeamColors | null
   hashRule: HashRule
+  /** The clip above or below this one in the filtered list. */
+  onStepClip: (dir: -1 | 1) => void
 }) {
   const controls = useRef<ClipControls | null>(null)
   // Every press while charting this clip, for the taps-per-play measure (#106).
@@ -637,6 +644,7 @@ function ClipWorkspace({
               controls={controls}
               onMedia={setMedia}
               onTime={setTime}
+              onStepClip={onStepClip}
             />
             {snapError ? (
               <p role="alert" className="text-sm text-destructive">

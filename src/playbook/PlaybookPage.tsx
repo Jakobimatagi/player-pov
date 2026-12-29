@@ -108,6 +108,7 @@ import {
 } from './folders'
 import { blankPlay, nameFromFile, parsePlayUpload, type NewPlay } from './newPlays'
 import { accountLabel } from '@/lib/account'
+import { rememberPlayOrder } from '../play/playOrder'
 
 type Panel =
   | { kind: 'folder' }
@@ -1110,7 +1111,11 @@ export function PlaybookPage() {
               {viewingArchived ? (
                 play.name
               ) : (
-                <Link className="playbook-open" to={`/plays/${play.id}`}>
+                <Link
+                  className="playbook-open"
+                  to={`/plays/${play.id}`}
+                  onClick={() => rememberPlayOrder(here?.name ?? 'Plays', shown)}
+                >
                   {play.name}
                 </Link>
               )}

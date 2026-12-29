@@ -31,10 +31,11 @@ import { Field } from './scene/Field'
 import { GestureInput } from './scene/GestureInput'
 import { Players } from './scene/Players'
 import { RouteLines } from './scene/RouteLines'
+import { RunDriver } from './scene/RunDriver'
 import { Sky } from './scene/Sky'
+import { Surroundings } from './scene/Surroundings'
 import { CameraBar, HopChips } from './ui/CameraBar'
-import { FacemaskOverlay } from './ui/FacemaskOverlay'
-import { cameraState, notePlay, startAsPlayer, subscribeCamera } from './camera/cameraState'
+import { attachPlayer, cameraState, notePlay, startAsPlayer } from './camera/cameraState'
 import { watchLabel } from './ui/watchLabel'
 import { watchUrl } from './play/lookChoice'
 import { startIndex } from './viewer/access'
@@ -47,6 +48,9 @@ import { useRules } from './viewer/useRules'
 import { useViewerAccess } from './viewer/useViewerAccess'
 import { useWatchLooks } from './viewer/useWatchLooks'
 import { Scrubber } from './ui/Scrubber'
+import { PadButtonChip, PadHelp } from './ui/PadHelp'
+import { usePlayOrder } from './viewer/usePlayOrder'
+import { usePlayPad } from './viewer/usePlayPad'
 import { useActivityCapture } from './activity/useActivityCapture'
 import type { ViewerSample } from './activity/meter'
 import { supabase } from './data/supabase'
@@ -131,8 +135,8 @@ export function App() {
   const lossRef = useRef(loss)
   const perfMode = new URLSearchParams(window.location.search).get('perf') === '1'
   const [qualityLevel, setQualityLevel] = useState(qualityState.level)
-  const [camMode, setCamMode] = useState(cameraState.mode)
-  const [attached, setAttached] = useState(cameraState.attached)
+  // Fixed for the life of the canvas, so it follows the tier the device started on.
+  const [smoothEdges] = useState(() => qualityState.level === 0)
   const dpr = useCappedDpr(QUALITY_LADDER[qualityLevel]?.dpr ?? 1.25)
 
   const commitLoss = useCallback((next: ContextLossState) => {
@@ -143,15 +147,6 @@ export function App() {
   useEffect(() => {
     exposeDevClock()
   }, [])
-
-  useEffect(
-    () =>
-      subscribeCamera(() => {
-        setCamMode(cameraState.mode)
-        setAttached(cameraState.attached)
-      }),
-    [],
-  )
 
   useEffect(() => {
     if (!perfMode) return
@@ -254,6 +249,46 @@ export function App() {
     return () => cancelAnimationFrame(frame)
   }, [readyPlay, myIndex, onFrameloop])
 
+  // A controller runs the viewer: sticks in RunDriver, buttons and triggers here.
+  const [padHelp, setPadHelp] = useState(false)
+  const togglePadHelp = useCallback(() => setPadHelp((open) => !open), [])
+  const [padNote, setPadNote] = useState<string | null>(null)
+  useEffect(() => {
+    if (padNote == null) return
+    const id = window.setTimeout(() => setPadNote(null), 2600)
+    return () => window.clearTimeout(id)
+  }, [padNote])
+  const nextInOrder = usePlayOrder(playId, access.teamId)
+  /** The player being watched when Next play was pressed, to stay on him. */
+  const carrySlot = useRef<string | null>(null)
+  usePlayPad(readyPlay, {
+    stepPlay: (dir) => {
+      const step = nextInOrder(dir)
+      if (step == null) {
+        if (nextInOrder(dir > 0 ? -1 : 1) == null) setPadNote('No other plays to go to from here')
+        else setPadNote(dir > 0 ? 'That’s the last play' : 'That’s the first play')
+        return
+      }
+      const slot = readyPlay?.ids[cameraState.attached]
+      if (slot != null) carrySlot.current = slot
+      setPadNote(`Play ${step.at} of ${step.of}: ${step.play.name}`)
+      void navigate(watchUrl(step.play.id), { replace: true, state: { openedKey } })
+    },
+    toggleHelp: togglePadHelp,
+    helpOpen: () => padHelp,
+    say: setPadNote,
+  })
+  useLayoutEffect(() => {
+    const slot = carrySlot.current
+    if (readyPlay == null || slot == null) return
+    carrySlot.current = null
+    if (myIndex >= 0) return
+    const qb = readyPlay.positions.indexOf('QB')
+    notePlay(readyPlay.meta.id, qb >= 0 ? qb : 0)
+    const index = readyPlay.ids.indexOf(slot)
+    if (index >= 0) attachPlayer(index)
+  }, [readyPlay, myIndex])
+
   if (loaded.status === 'ready' && access.kind === 'error') {
     return (
       <div className="fallback" data-testid="access-error">
@@ -310,18 +345,22 @@ export function App() {
         dpr={dpr}
         resize={{ debounce: 100 }}
         gl={{
-          antialias: false,
+          antialias: smoothEdges,
+          // Player shadows darken each pixel of turf once.
+          stencil: true,
           powerPreference: 'high-performance',
           failIfMajorPerformanceCaveat: false,
         }}
       >
         <Sky />
+        <Surroundings />
         <Field
           config={fieldConfigFromSearch(window.location.search)}
           losX={loaded.play.meta.lineOfScrimmageX}
           ballY={loaded.play.meta.ballY}
           showSpot={new URLSearchParams(window.location.search).get('spot') === '1'}
         />
+        <RunDriver play={loaded.play} />
         <Players play={loaded.play} />
         <GestureInput play={loaded.play} onFrameloop={onFrameloop} />
         <CameraRig play={loaded.play} />
@@ -367,9 +406,16 @@ export function App() {
           Back to plays
         </button>
       )}
-      <button type="button" className="btn route-toggle" onClick={() => setShowRoutes((v) => !v)}>
-        {showRoutes ? 'Hide routes' : 'Show routes'}
-      </button>
+      <div className="viewer-tools">
+        <PadButtonChip open={padHelp} onToggle={togglePadHelp} />
+        <button type="button" className="btn route-toggle" onClick={() => setShowRoutes((v) => !v)}>
+          {showRoutes ? 'Hide routes' : 'Show routes'}
+        </button>
+      </div>
+      {padHelp && <PadHelp onClose={togglePadHelp} />}
+      <p className="pad-note" role="status" data-testid="pad-note" hidden={padNote == null}>
+        {padNote}
+      </p>
       {access.kind === 'free' && access.staff && savedId != null && access.teamId != null && (
         <>
           <AssignSlots
@@ -436,10 +482,6 @@ export function App() {
         </details>
       )}
       {loss.lost && <ContextLossOverlay heldT={heldT} />}
-      <FacemaskOverlay
-        active={camMode === 'pov'}
-        team={attached >= 0 && loaded.play.teams[attached] === 'defense' ? 'defense' : 'offense'}
-      />
       {perfMode && <PerfOverlay />}
       <span data-testid="play-t" hidden>
         {heldT.toFixed(2)}

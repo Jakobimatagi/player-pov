@@ -2,7 +2,7 @@
 
 In POV, a mouse drag or a one-finger drag looks around the attached player. The eye stays at helmet height and keeps following that player. Yaw is relative to the player's facing and stops at about ±100°. Pitch stops at about ±35°. About 1 s after the pointer goes up, the view eases back to forward. **Hold look** keeps the offset.
 
-Playback does not pause, and the scrubber does not follow the pointer. A tap with no movement still attaches. In POV a one-finger drag is look, so hopping is the hop chips or a two-finger swipe. There is no facemask overlay. The offset resets when the attached player changes, on every **Watch as** pick, and on Escape. Escape does that even when Hold look is on, and it leaves the toggle as it was. Leaving POV with the same player keeps it. Opening the Watch as list does not clear Hold look, and keys still go to that list while it is open. **Look with phone**, when `DeviceOrientationEvent` exists, sits on the Watch as row. That control is `scenarios/gyro-look.md`.
+Playback does not pause, and the scrubber does not follow the pointer. A tap with no movement still attaches. In POV a one-finger drag is look, so hopping is the hop chips or a two-finger swipe. The helmet turns with the view (`scenarios/players-and-helmet.md`). The offset resets when the attached player changes, on every **Watch as** pick, and on Escape. Escape does that even when Hold look is on, and it leaves the toggle as it was. Leaving POV with the same player keeps it. Opening the Watch as list does not clear Hold look, and keys still go to that list while it is open. **Look with phone**, when `DeviceOrientationEvent` exists, sits on the Watch as row. That control is `scenarios/gyro-look.md`.
 
 Broadcast and Top-down still hop on a one-finger swipe. That check is `scenarios/touch.md` scenario 3. The shell still follows `scenarios/responsive.md` scenario 1.
 
@@ -18,7 +18,7 @@ Broadcast and Top-down still hop on a one-finger swipe. That check is `scenarios
 **Expected:**
 
 - Yaw stops at about ±100° from the player's facing. Pitch stops at about ±35°.
-- The camera stays at eye height (1.75 yd) and moves with the player. It does not roll.
+- The camera stays at eye height (1.75 yd) and moves with the player. Looking around does not roll it; only the runner's own head movement does.
 - The same clamps are what the unit test checks.
 
 ## Scenario 2 — Easing back
@@ -100,22 +100,21 @@ Broadcast and Top-down still hop on a one-finger swipe. That check is `scenarios
 - Step 2 attaches H. `data-attached` is `h`.
 - The drag looks, once POV is on, and does not change who is attached.
 
-## Scenario 7 — No facemask overlay
+## Scenario 7 — The helmet turns with the head
 
 **Preconditions:** POV.
 
 **Steps:**
 
-1. Look for side bars or a bottom helmet band.
-2. Drag to yaw and pitch.
-3. Press `2`.
+1. Drag to yaw and pitch.
+2. Press `2`.
 
 **Expected:**
 
-- There is no `data-testid="facemask"` element.
-- POV, Broadcast, and Top-down show the field with no screen-fixed bars and no helmet band.
-- The drag still looks around. Clicks hit the canvas.
-- There is no shadow where a mask used to be.
+- The facemask stays fixed in the picture while the field turns behind it. The light on the bars shifts as you turn.
+- The player's own hands stay with his body, not with the view.
+- Broadcast and Top-down show the field with no mask.
+- Clicks hit the canvas. There is no `data-testid="facemask"` element.
 
 ## Scenario 8 — Reset on hop or leaving POV
 

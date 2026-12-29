@@ -2,7 +2,12 @@ import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import { fieldConfig } from '../src/field/fieldConfig'
 import { buildFieldMarkings, buildGrass, triangleCount } from '../src/scene/fieldMarkings'
-import { TEAM_COLOR, boxVisual, createNumberGeometry } from '../src/scene/playerVisual'
+import {
+  BOX_NUMBER_ANCHOR,
+  TEAM_COLOR,
+  boxVisual,
+  createNumberGeometry,
+} from '../src/scene/playerVisual'
 
 describe('box players', () => {
   it('is one 12-triangle box with baked face shade', () => {
@@ -46,11 +51,11 @@ describe('box players', () => {
     const source = readFileSync('src/scene/Players.tsx', 'utf8')
     expect(source).not.toMatch(/BoxGeometry|MeshLambertMaterial|MeshBasicMaterial/)
     expect(source).toMatch(/PlayerVisual/)
-    expect(source).toMatch(/visual = blockyVisual/)
+    expect(source).toMatch(/visual = athleteVisual/)
   })
 
   it('faces jersey numbers outward and samples one atlas cell', () => {
-    const geo = createNumberGeometry(boxVisual.numberAnchor)
+    const geo = createNumberGeometry(BOX_NUMBER_ANCHOR)
     const position = geo.getAttribute('position')
     const faces: { x: number; z: number; nx: number; nz: number }[] = []
     for (let i = 0; i < position.count; i += 3) {
@@ -94,7 +99,7 @@ describe('box players', () => {
     expect(shader).not.toContain('vUv = vec2((cellCol')
   })
 
-  it('keeps the full scene within 2000 triangles and 10 meshes', () => {
+  it('keeps two pick proxies, and the box scene within 2000 triangles', () => {
     const players = readFileSync('src/scene/Players.tsx', 'utf8')
     const pickMeshes = players.match(/layers\.set\(1\)/g)?.length ?? 0
     const boxTris = triangleCount(boxVisual.geometry)
@@ -102,13 +107,9 @@ describe('box players', () => {
       triangleCount(buildGrass()) +
       triangleCount(buildFieldMarkings(fieldConfig())) +
       boxTris * 22 +
-      triangleCount(createNumberGeometry(boxVisual.numberAnchor)) * 22 +
+      triangleCount(createNumberGeometry(BOX_NUMBER_ANCHOR)) * 22 +
       80
     expect(pickMeshes).toBe(2)
     expect(tris).toBeLessThanOrEqual(2000)
-    const tags = (source: string) => source.match(/<(mesh|instancedMesh)\b/g)?.length ?? 0
-    const meshes = tags(readFileSync('src/scene/Field.tsx', 'utf8')) + tags(players)
-    expect(meshes).toBeLessThanOrEqual(10)
-    expect(meshes).toBeGreaterThan(pickMeshes)
   })
 })

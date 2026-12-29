@@ -62,7 +62,7 @@ npm run typecheck && npm run lint && npm test && npm run build
 | `deploy.md`                    | Vercel, keep-alive, encrypted backup       |
 | `touch.md`                     | Tap, swipe, orbit, pinch, hop chips        |
 | `performance.md`               | Quality ladder and frame budget            |
-| `blocky-and-facemask.md`       | Blocky players and the POV facemask        |
+| `players-and-helmet.md`        | Football players and the POV helmet        |
 | `auth.md`                      | Sign in, reset, invite, sign out           |
 | `billing.md`                   | Stripe checkout, portal, webhook, plans    |
 | `landing.md`                   | Logged-out landing page and plans          |

@@ -415,12 +415,10 @@ describe('camera modes', () => {
     lookState.snap = false
   })
 
-  it('draws a facemask overlay in POV (phase 2)', () => {
-    expect(existsSync('src/ui/FacemaskOverlay.tsx')).toBe(true)
-    const css = readFileSync('src/index.css', 'utf8')
-    const app = readFileSync('src/App.tsx', 'utf8')
-    expect(css).toMatch(/\.facemask/)
-    expect(app).toContain('Facemask')
+  it('draws the helmet in the scene, not over the page', () => {
+    expect(existsSync('src/ui/FacemaskOverlay.tsx')).toBe(false)
+    expect(readFileSync('src/index.css', 'utf8')).not.toMatch(/\.facemask/)
+    expect(readFileSync('src/scene/CameraRig.tsx', 'utf8')).toContain('HelmetView')
   })
 
   it('fades a box inside 0.4 yd of the POV eye', () => {

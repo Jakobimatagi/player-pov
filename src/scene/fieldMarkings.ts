@@ -1,6 +1,7 @@
 import { BufferGeometry, Color, Float32BufferAttribute } from 'three'
 import { FIELD_CENTER_Y, FIELD_LENGTH, FIELD_WIDTH } from '../play/coords'
 import type { FieldConfig } from '../field/fieldConfig'
+import { GRASS_TILE } from './grass'
 import { FALLBACK_PALETTE, type FieldPalette } from '../theme/palette'
 
 type Rgb = readonly [number, number, number]
@@ -226,7 +227,16 @@ export function buildGrass(palette: FieldPalette = FALLBACK_PALETTE.field): Buff
     const x1 = (FIELD_LENGTH * (i + 1)) / stripes
     pushQuadYards(buf, x0, 0, x1, FIELD_WIDTH, i % 2 === 0 ? turf : stripe, 0)
   }
-  return geometry(buf)
+  const geo = geometry(buf)
+  // Yards on the field, so the grass texture tiles evenly under every stripe.
+  const position = geo.getAttribute('position')
+  const uvs = new Float32Array(position.count * 2)
+  for (let i = 0; i < position.count; i += 1) {
+    uvs[i * 2] = position.getX(i) / GRASS_TILE
+    uvs[i * 2 + 1] = position.getZ(i) / GRASS_TILE
+  }
+  geo.setAttribute('uv', new Float32BufferAttribute(uvs, 2))
+  return geo
 }
 
 /** Yard lines, hashes, block numbers, boundaries, and goalposts. One merged mesh. */

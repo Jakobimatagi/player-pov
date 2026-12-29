@@ -7,6 +7,7 @@ import { SAMPLE_PLAY_URL, playUrlFromSearch } from '../src/play/load'
 import { samplePlayer } from '../src/play/sample'
 import type { BallPose, CompiledPlay, PlayFile, PlayerPose } from '../src/play/types'
 import { buildBallGeometry } from '../src/scene/ballGeometry'
+import { triangleCount } from '../src/scene/fieldMarkings'
 
 const HAND_FORWARD = 0.35
 const HAND_UP = 1.1
@@ -121,11 +122,14 @@ describe('ball', () => {
     expect(late.carrierIndex).toBe(finish.index)
   })
 
-  it('is one 80-triangle mesh', () => {
+  it('is one mesh of at most 240 triangles, longer than it is wide', () => {
     const geometry = buildBallGeometry()
-    const index = geometry.getIndex()
-    expect(index).not.toBeNull()
-    expect((index?.count ?? 0) / 3).toBe(80)
+    expect(triangleCount(geometry)).toBeLessThanOrEqual(240)
+    geometry.computeBoundingBox()
+    const box = geometry.boundingBox
+    const long = (box?.max.x ?? 0) - (box?.min.x ?? 0)
+    const wide = (box?.max.z ?? 0) - (box?.min.z ?? 0)
+    expect(long).toBeGreaterThan(wide * 1.5)
     const source = readFileSync('src/scene/Ball.tsx', 'utf8')
     expect(source.match(/<mesh\b/g)?.length).toBe(1)
     const players = readFileSync('src/scene/Players.tsx', 'utf8')

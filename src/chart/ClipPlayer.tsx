@@ -4,6 +4,7 @@ import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
 import type { ExportFile } from '../film/exportFiles'
 import { PLAYBACK_RATES } from '../playback/rates'
+import { playClip, useClipPad } from './clipPad'
 import { formatClipTime, orderAngles, snapFromTime, stepFrame, type ChartClip } from './chartClips'
 
 /** What is playing, once its metadata has loaded: the angle, its file and the picture size. */
@@ -44,6 +45,7 @@ export function ClipPlayer({
   controls,
   onMedia,
   onTime,
+  onStepClip,
 }: {
   clip: ChartClip
   /** The local file for each angle that the coach's export has. */
@@ -58,6 +60,8 @@ export function ClipPlayer({
   onMedia?: (media: ClipMedia | null) => void
   /** The playhead, in seconds, as it moves. */
   onTime?: (seconds: number) => void
+  /** Next (1) or previous (-1) clip in the list, from a controller's bumpers. */
+  onStepClip?: (dir: -1 | 1) => void
 }) {
   const angles = orderAngles(clip.files.map((f) => f.angle))
   const playable = angles.filter((a) => files.has(a))
@@ -139,7 +143,7 @@ export function ClipPlayer({
   function toggle() {
     const v = video.current
     if (v == null) return
-    if (v.paused) void v.play().catch(() => setPlaying(false))
+    if (v.paused) playClip(v)
     else v.pause()
   }
 
@@ -190,6 +194,15 @@ export function ClipPlayer({
     setPlaying(false)
     setAngle(next)
   }
+
+  useClipPad({
+    video: () => video.current,
+    rate,
+    setRate,
+    toggle,
+    step,
+    stepClip: onStepClip,
+  })
 
   // Latest handlers for the one window listener.
   const keys = useRef({ step, toggle })

@@ -13,6 +13,7 @@ import {
   subscribeAuth,
 } from '../auth/session'
 import { supabase } from '../data/supabase'
+import { PAD_INPUT } from '../input/padHub'
 import { CoachLayout } from './CoachLayout'
 import { CoachHome } from './CoachHome'
 import { PlayerHome } from './PlayerHome'
@@ -31,9 +32,11 @@ export function SessionLayout() {
     const mark = () => noteActivity()
     window.addEventListener('pointerdown', mark)
     window.addEventListener('keydown', mark)
+    window.addEventListener(PAD_INPUT, mark)
     return () => {
       window.removeEventListener('pointerdown', mark)
       window.removeEventListener('keydown', mark)
+      window.removeEventListener(PAD_INPUT, mark)
     }
   }, [])
   useEffect(() => {

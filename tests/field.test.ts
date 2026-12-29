@@ -27,7 +27,7 @@ describe('field geometry', () => {
     expect(ncaa).toBe(nfhs)
   })
 
-  it('keeps the field inside 6000 triangles and the scene inside 10 meshes', () => {
+  it('keeps the field inside 6000 triangles and the scene inside 16 meshes', () => {
     const total =
       triangleCount(buildGrass()) + triangleCount(buildFieldMarkings(fieldConfig('NFHS')))
     expect(total).toBeLessThanOrEqual(6000)
@@ -38,8 +38,9 @@ describe('field geometry', () => {
       tags('src/scene/Field.tsx') +
       tags('src/scene/Players.tsx') +
       tags('src/scene/Ball.tsx') +
-      tags('src/scene/RouteLines.tsx')
-    expect(meshes).toBeLessThanOrEqual(10)
+      tags('src/scene/RouteLines.tsx') +
+      tags('src/scene/Surroundings.tsx')
+    expect(meshes).toBeLessThanOrEqual(16)
     expect(meshes).toBeGreaterThan(0)
   })
 

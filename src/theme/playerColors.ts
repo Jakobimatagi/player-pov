@@ -57,12 +57,28 @@ export const TEAM_COLOR: Record<Team, string> = {
   defense: '#f2f2f2', // raw colour: colour-blind-safe player colour, see #77
 }
 
-/** The blocky 3D player: sleeve and pant trim, skin and facemask. */
+/** The 3D player: pants, stripes and helmet shell, skin and facemask. */
 export const TEAM_TRIM: Record<Team, string> = {
   offense: '#7a0a1c', // raw colour: player colour, reviewed in #77
   defense: '#2b2f36', // raw colour: player colour, reviewed in #77
 }
+/** Helmet stripe, sleeve and pant stripes, socks and gloves. */
+export const TEAM_ACCENT: Record<Team, string> = {
+  offense: '#f2f2f2', // raw colour: uniform detail, the jersey still names the side
+  defense: '#c9ced6', // raw colour: uniform detail, the jersey still names the side
+}
+/** Jersey numbers: white on the red jersey, dark on the white one. */
+export const TEAM_NUMBER: Record<Team, string> = {
+  offense: '#ffffff', // raw colour: jersey number, over 4.5:1 on the jersey
+  defense: '#1b1e23', // raw colour: jersey number, over 4.5:1 on the jersey
+}
 export const PLAYER_SKIN = '#d7a37a' // raw colour: player colour, reviewed in #77
+/** The POV player's own facemask, and the padding he sees over it. */
+export const HELMET_STEEL = '#565c66' // raw colour: facemask steel, grey for both sides
+export const HELMET_LINING = '#0c0d10' // raw colour: inside of the helmet
+/** Skin runs from PLAYER_SKIN to this, by roster slot, so no two neighbours match. */
+export const PLAYER_SKIN_DEEP = '#5b3a26' // raw colour: player colour
+export const PLAYER_SHOE = '#17181b' // raw colour: cleats, belt and helmet lining
 export const PLAYER_MASK = '#2a2a2a' // raw colour: player colour, reviewed in #77
 
 /** The SVG play chart's sides: our players and routes, their players and routes. */

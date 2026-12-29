@@ -1,8 +1,17 @@
 import { useEffect, useRef } from 'react'
+import { PAD_INPUT } from '../input/padHub'
 import { ActivitySendError, recordActivity } from '../data/activity'
 import { ActivityMeter, FLUSH_MS, localDay, TICK_MS, type ViewerSample } from './meter'
 
-const INPUT_EVENTS = ['pointerdown', 'pointermove', 'keydown', 'wheel', 'touchstart'] as const
+const INPUT_EVENTS = [
+  'pointerdown',
+  'pointermove',
+  'keydown',
+  'wheel',
+  'touchstart',
+  // A game controller, from input/padHub.ts.
+  PAD_INPUT,
+] as const
 
 /**
  * Counts a player's study on one play and sends it with record_activity every 30 seconds,

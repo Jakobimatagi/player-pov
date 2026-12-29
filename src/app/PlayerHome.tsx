@@ -8,6 +8,7 @@ import { HomeworkCard } from './HomeworkCard'
 import { MyDepthCard } from './MyDepthCard'
 import { CourseCard } from '../learn/CourseCard'
 import { READ_TRAINER_VISIBLE } from '../read/flags'
+import { rememberPlayOrder } from '../play/playOrder'
 import { ReadCard } from '../read/ReadCard'
 
 type Load = { status: 'loading' } | { status: 'error' } | { status: 'ready'; plays: AssignedPlay[] }
@@ -71,6 +72,7 @@ export function PlayerHome({
               <Link
                 className="group flex h-full items-center gap-4 rounded-xl border bg-card p-4 transition-colors outline-none hover:border-foreground/20 hover:bg-accent/60 focus-visible:focus-ring"
                 to={`/plays/${play.id}`}
+                onClick={() => rememberPlayOrder('Your plays', load.plays)}
               >
                 <span className="grid size-11 shrink-0 place-items-center rounded-lg bg-primary/15 text-primary">
                   <Play className="size-5" />

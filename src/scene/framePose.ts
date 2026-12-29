@@ -4,6 +4,8 @@ import type { BallPose } from '../play/types'
 export const poseXY = new Float32Array(64)
 export const poseHeading = new Float32Array(32)
 export const poseVel = new Float32Array(64)
+/** 0 to 1: hands on an opponent. */
+export const poseEngaged = new Float32Array(32)
 export const publishedBall: BallPose = {
   x: 0,
   y: 0,
