@@ -43,7 +43,8 @@ export const padReading: PadReading = createReading()
 let info: PadInfo = { connected: false, family: 'xbox' }
 let activeIndex = -1
 const memories = new Map<number, { id: string; memory: PadMemory; reading: PadReading }>()
-const wasDown = new Map<PadButton, { since: number; next: number }>()
+/** Buttons that are down, and when each one next repeats. */
+const wasDown = new Map<PadButton, number>()
 const listeners = new Set<PadListener>()
 const watchers = new Set<() => void>()
 let frameId = 0
@@ -109,6 +110,13 @@ export function pollPads(pads: readonly RawPad[], now: number, dt: number): void
     }
     activeIndex = next
     wasDown.clear()
+    if (current == null) {
+      // The press that woke the controller up is not also a command.
+      const woke = memories.get(next)
+      for (const name of PAD_BUTTONS) {
+        if (woke?.reading.buttons[name] === true) wasDown.set(name, now + REPEAT_AFTER)
+      }
+    }
   }
   const active = memories.get(activeIndex)
   if (active == null) {
@@ -128,12 +136,12 @@ export function pollPads(pads: readonly RawPad[], now: number, dt: number): void
       wasDown.delete(name)
       continue
     }
-    const held = wasDown.get(name)
-    if (held == null) {
-      wasDown.set(name, { since: now, next: now + REPEAT_AFTER })
+    const repeats = wasDown.get(name)
+    if (repeats == null) {
+      wasDown.set(name, now + REPEAT_AFTER)
       listeners.forEach((listener) => listener.press?.(name, false, padReading))
-    } else if (now >= held.next) {
-      held.next = now + REPEAT_EVERY
+    } else if (now >= repeats) {
+      wasDown.set(name, now + REPEAT_EVERY)
       listeners.forEach((listener) => listener.press?.(name, true, padReading))
     }
   }
@@ -199,7 +207,9 @@ function stop(): void {
   if (frameId !== 0) cancelAnimationFrame(frameId)
   frameId = 0
   lastFrame = 0
-  release()
+  // What is down stays noted. The viewer listens afresh for each play, and a bumper still held
+  // from the last one must not skip another.
+  clearReading(padReading)
   letSleep()
 }
 

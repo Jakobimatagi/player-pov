@@ -1,4 +1,6 @@
 import { readFileSync } from 'node:fs'
+import { createElement } from 'react'
+import { renderToStaticMarkup } from 'react-dom/server'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { cameraState, selectMode } from '../src/camera/cameraState'
 import {
@@ -54,6 +56,7 @@ import { samplePlayer } from '../src/play/sample'
 import type { BallPose, PlayerPose } from '../src/play/types'
 import { advanceClock, clockState } from '../src/playback/clockState'
 import { SHUTTLE_MAX, shuttleClock, shuttleRate } from '../src/playback/shuttle'
+import { PadHelp } from '../src/ui/PadHelp'
 import { padMap } from '../src/ui/padMap'
 import { pressPlayPad, SLOW_RATE, type PadActions } from '../src/viewer/usePlayPad'
 
@@ -221,6 +224,15 @@ describe('reading a controller', () => {
   })
 })
 
+describe('the on-screen button map', () => {
+  it('says how to connect one until a controller is on', () => {
+    const html = renderToStaticMarkup(createElement(PadHelp, { onClose: () => undefined }))
+    expect(html).toContain('Bluetooth settings')
+    expect(html).toContain('Press any button')
+    expect(html).toContain('Hold to rewind')
+  })
+})
+
 describe('the page’s controller reader', () => {
   function listen() {
     const pressed: [PadButton, boolean][] = []
@@ -251,6 +263,38 @@ describe('the page’s controller reader', () => {
     expect(padReading.left.y).toBe(0)
     expect(padInfo().connected).toBe(false)
     got.off()
+  })
+
+  it('does not take the press that wakes it up as a command', () => {
+    const got = listen()
+    pollPads([raw({ down: [0] })], 0, 0)
+    expect(got.pressed).toEqual([])
+    pollPads([raw({})], 0.1, DT)
+    pollPads([raw({ down: [0] })], 0.2, DT)
+    expect(got.pressed).toEqual([['south', false]])
+    pollPads([], 0.3, DT)
+    got.off()
+  })
+
+  it('a bumper held while the next play loads does not skip another play', () => {
+    const quiet = { addEventListener: vi.fn(), removeEventListener: vi.fn() }
+    vi.stubGlobal('window', { ...quiet, setInterval: vi.fn(), clearInterval: vi.fn() })
+    vi.stubGlobal('document', { ...quiet, hidden: false })
+    const first = listen()
+    pollPads([raw({})], 0, 0)
+    pollPads([raw({ down: [5] })], 0.1, DT)
+    expect(first.pressed).toEqual([['rb', false]])
+    // The viewer lets go of the controller and takes it up again for the new play.
+    first.off()
+    const second = listen()
+    pollPads([raw({ down: [5] })], 0.2, DT)
+    expect(second.pressed).toEqual([])
+    pollPads([raw({})], 0.3, DT)
+    pollPads([raw({ down: [5] })], 0.4, DT)
+    expect(second.pressed).toEqual([['rb', false]])
+    pollPads([], 0.5, DT)
+    second.off()
+    vi.unstubAllGlobals()
   })
 
   it('hands over to whichever controller was touched last', () => {
