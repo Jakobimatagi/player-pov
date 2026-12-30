@@ -11,13 +11,14 @@
  */
 
 import type { FieldConfig } from '../field/fieldConfig'
-import { autoCalibrateAnyRule } from '../vision/autoCalibrate'
+import { autoCalibrateAnyRule, fieldRows, paintBitmap, paintPixels } from '../vision/autoCalibrate'
 import { fieldConfig, type HashRule } from '../field/fieldConfig'
 import {
   isReferee,
   mergeTiles,
   missingLinemen,
   specialTeams,
+  puntLook,
   tilesOver,
   type Box,
   type SpecialTeams,
@@ -27,10 +28,12 @@ import {
 import { autoChart, assignRoles, type AutoChart } from '../vision/autoChart'
 import { findSnapSpot } from '../vision/autoBall'
 import { findSnap } from '../vision/autoSnap'
-import { project, type Mat3, type Point } from '../vision/calibrate'
+import { findSnapOnField } from '../vision/snapOnField'
+import { invert, project, type Mat3, type Point } from '../vision/calibrate'
 import type { SampledFrame } from '../vision/decode'
 import { FieldFollower, refitField } from '../vision/fieldFollow'
-import { proposeCalibration } from '../vision/lineSnap'
+import { proposeCalibration, shiftCalibration } from '../vision/lineSnap'
+import { carryYards, readYards, type Sample } from '../vision/yardAnchor'
 import type { SnapSpot } from '../vision/seed'
 import {
   footPoint,
@@ -94,8 +97,12 @@ export interface AutoPlayInput {
   snapT?: number | null
   /** The last field fit for this camera (full-size pixels): tried before reading the paint. */
   previousH?: Mat3 | null
+  /** Whether that fit's yard lines were known (read from the paint or carried), not guessed. */
+  previousKnown?: boolean
   /** Seconds of the clip searched for the snap. Default 9 (some clips start well before it). */
   snapSearch?: number
+  /** The coach says this is a normal play: never skip it as a kick. */
+  notKick?: boolean
   /**
    * Read the clip again from the start: used to take the snap frame at full size, for a closer
    * look at the line and to see referees' stripes. Without it the run works from the small copy.
@@ -120,6 +127,19 @@ export interface AutoPlay {
   notes: string[]
   /** The hash rule the field fit settled on. */
   hashRule: HashRule
+  /** 0 to 1: how sure the snap is when the film found it; 1 when the coach set it. */
+  snapConfidence: number
+  /**
+   * A kick the alignment looks like, though the play was charted anyway: the coach checks it.
+   * Null for a normal play, or when the coach said it was one.
+   */
+  kickGuess: SpecialTeams | null
+  /**
+   * How the yard lines were told apart: the goal line, the painted numbers or the last play's
+   * field. Null when nothing said which yard line is which: the line of scrimmage's yard line
+   * is then a guess, right only up to 5-yard steps, and the coach sets it once.
+   */
+  yardFrom: 'goal line' | 'numbers' | 'last play' | null
 }
 
 /** Width the field is read at: enough for the paint, quick to scan. */
@@ -128,7 +148,31 @@ const FIT_WIDTH = 640
 /** Seconds searched for the snap: coaches' clips often hold 5 or 6 seconds before it. */
 export const SNAP_SEARCH_SECONDS = 9
 
+/** Below this the snap is a best guess, kept but flagged for the coach to check. */
+export const SURE_SNAP = 0.5
+
 const RULE_NAME: Record<HashRule, string> = { NFHS: 'high school', NCAA: 'college', NFL: 'NFL' }
+
+/** Every yard line the fit can label (it calls them multiples of 5). */
+const LINES = Array.from({ length: 25 }, (_, i) => i * 5)
+
+/** Whether a field point is paint in a frame, through a field fit (-1 when out of view). */
+export function paintSample(img: ImageData, H: Mat3): Sample | null {
+  const rows = fieldRows(img)
+  if (!rows) return null
+  const { width, height } = img
+  const mask = paintBitmap(paintPixels(img, rows.top, rows.bottom), width, height)
+  const Hi = invert(H)
+  if (!Hi) return null
+  return (x, y) => {
+    const w = Hi[6] * x + Hi[7] * y + Hi[8]
+    if (w <= 0) return -1
+    const px = Math.floor((Hi[0] * x + Hi[1] * y + Hi[2]) / w)
+    const py = Math.floor((Hi[3] * x + Hi[4] * y + Hi[5]) / w)
+    if (px < 0 || px >= width || py < rows.top || py > rows.bottom || py >= height) return -1
+    return mask[py * width + px] ? 1 : 0
+  }
+}
 
 const colorDist = (a: Rgb, b: Rgb) => (a.r - b.r) ** 2 + (a.g - b.g) ** 2 + (a.b - b.b) ** 2
 
@@ -258,12 +302,17 @@ export async function autoPlay(input: AutoPlayInput): Promise<AutoPlay> {
 
   // The snap.
   let snapT = input.snapT ?? null
+  let snapConfidence = 1
   if (snapT != null) steps.snap = 'hint'
   else {
-    const guess = findSnap(frames, { maxSeconds: search })
+    // In yards on the field first; in pixels where the field couldn't be read.
+    const guess =
+      findSnapOnField(frames, Hs, { maxSeconds: search }) ??
+      findSnap(frames, { maxSeconds: search })
     if (guess == null) throw new NeedsTap('snap', 'No clear snap in the first seconds.')
     snapT = guess.t
-    if (guess.confidence < 0.5) notes.push('The snap was a close call.')
+    snapConfidence = guess.confidence
+    if (guess.confidence < SURE_SNAP) notes.push('The snap was a close call: check it.')
   }
   let idx = frames.findIndex((f) => f.t >= snapT! - 0.06)
   if (idx < 0) idx = 0
@@ -274,7 +323,7 @@ export async function autoPlay(input: AutoPlayInput): Promise<AutoPlay> {
       snapT,
       hashRule: rule,
     })
-  const H0 = Hs[idx]!
+  let H0 = Hs[idx]!
   const snapFrame = frames[idx]!
 
   // The snap frame at full size, when the clip can be read again: a closer look at the line
@@ -298,6 +347,43 @@ export async function autoPlay(input: AutoPlayInput): Promise<AutoPlay> {
     } catch {
       full = null
     }
+  }
+
+  // Which yard line is which: the fit is right only up to 5-yard steps. The goal line and the
+  // painted numbers say, on the snap frame at full size; else the last play's field, when the
+  // camera hasn't moved.
+  let yardFrom: AutoPlay['yardFrom'] = null
+  let yardShift: number | null = null
+  const sample = full ? paintSample(full.img, H0) : null
+  const read = sample ? readYards(sample, LINES, fieldConfig(rule).hashY) : null
+  if (read) {
+    yardShift = read.shift
+    yardFrom = read.from
+    notes.push(`The yard line comes from ${read.detail}.`)
+  } else if (input.previousH && input.previousKnown) {
+    const w = full?.img.width ?? 1920
+    const h = full?.img.height ?? 1080
+    const grid: Point[] = []
+    for (let gx = 0.1; gx < 1; gx += 0.2)
+      for (let gy = 0.5; gy < 1; gy += 0.15) grid.push({ x: w * gx, y: h * gy })
+    const carried = carryYards(
+      (p) => project(H0, p),
+      (p) => project(input.previousH!, p),
+      grid,
+    )
+    if (carried != null) {
+      yardShift = carried
+      yardFrom = 'last play'
+      notes.push('The yard line carries over from the last play, with the camera where it was.')
+    }
+  }
+  if (yardShift == null) {
+    notes.push(
+      "Which yard line this is couldn't be read from the film: set the line of scrimmage once.",
+    )
+  } else if (yardShift !== 0) {
+    H0 = shiftCalibration(H0, yardShift)
+    for (let i = 0; i < Hs.length; i++) if (Hs[i]) Hs[i] = shiftCalibration(Hs[i]!, yardShift)
   }
 
   type Det = FrameDetections['detections'][number]
@@ -391,7 +477,7 @@ export async function autoPlay(input: AutoPlayInput): Promise<AutoPlay> {
     })),
   )
   // A kickoff has no line of scrimmage, so it is only asked about when none was found.
-  if (ball == null) {
+  if (ball == null && !input.notKick) {
     const kickEarly = specialTeams(
       dets.map((d) => project(H0, footPoint(d))),
       null,
@@ -427,12 +513,17 @@ export async function autoPlay(input: AutoPlayInput): Promise<AutoPlay> {
   const found = trimmed.map(({ d, at }) => ({ d, at }))
   teams = trimmed.map((p) => p.team)
 
-  // A punt or field goal: an offensive player far behind the center.
-  const kick = specialTeams(
-    trimmed.filter((p) => ball.offenseTeam == null || p.team === ball.offenseTeam).map((p) => p.at),
-    spot,
-  )
-  if (kick) throw new SkipPlay(kick, { snapT, H0, spot, hashRule: rule })
+  // Two lines faced off at the ball, so this is a play from scrimmage. A punt or field goal also
+  // starts from scrimmage: a player far behind the center makes it worth a look, never a skip.
+  const kickGuess = input.notKick
+    ? null
+    : puntLook(
+        trimmed
+          .filter((p) => ball.offenseTeam == null || p.team === ball.offenseTeam)
+          .map((p) => p.at),
+        spot,
+      )
+  if (kickGuess) notes.push('This may be a punt or field goal: check it.')
 
   // Offense and defense: by colour when it settled it, else by side of the line.
   const offenseColor = ball.offenseTeam
@@ -501,5 +592,8 @@ export async function autoPlay(input: AutoPlayInput): Promise<AutoPlay> {
     steps,
     notes,
     hashRule: rule,
+    snapConfidence,
+    kickGuess,
+    yardFrom,
   }
 }

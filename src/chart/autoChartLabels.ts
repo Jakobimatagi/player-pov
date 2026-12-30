@@ -1,6 +1,8 @@
 /** Labels for the no-tap chart: the coach's corrections over what was found, and names. */
 import type { StoredAuto } from '../data/clipTracks'
 import type { AutoChart, ChartCorrection } from '../vision/autoChart'
+import { breakdownYardLine } from '../vision/yardAnchor'
+import type { FilmSide } from '../data/database.types'
 
 /** The label as it stands after the coach's corrections. */
 export function corrected(
@@ -34,4 +36,19 @@ export function playerName(id: string, chart: AutoChart): string {
           : `, #${n + 1}`
       : ''
   return `${p.role} ${p.side}${where}`
+}
+
+/**
+ * The line of scrimmage to put on the play, 0 to 100 from the offense's own goal line: the
+ * coach's, then the film's when it told the yard lines apart, then the coach's own breakdown.
+ * Null leaves the field fit's number, which may be off by 5-yard steps.
+ */
+export function losYardLine(
+  auto: StoredAuto | null,
+  clip: { yardLine: number | null; side: FilmSide | null },
+): number | null {
+  const fix = auto ? corrected(auto, 'yardLine') : null
+  if (fix != null && fix !== '' && Number.isFinite(Number(fix))) return Number(fix)
+  if (auto?.yard?.from) return auto.yard.line
+  return breakdownYardLine(clip.yardLine, clip.side)
 }

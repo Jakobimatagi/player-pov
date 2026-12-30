@@ -1,3 +1,5 @@
+import { showsMovement, type ChartLayers } from './chartLayers'
+import { legsOf, spotAt } from './chartPlayback'
 import { useMemo, type PointerEvent } from 'react'
 import { FIELD_LENGTH, FIELD_WIDTH } from '../play/coords'
 import { fieldConfig, type FieldConfig } from '../field/fieldConfig'
@@ -26,10 +28,16 @@ export interface EditorCanvasProps {
   onDrag?: (at: { x: number; y: number }) => void
   /** The pointer went up (or was cancelled) after a hit. */
   onDragEnd?: () => void
+  /** Which movement is drawn. Default: all of it, with check marks on every player. */
+  layers?: ChartLayers
+  /** Seconds after the snap, while the play runs: players are drawn where they are then. */
+  playT?: number | null
 }
 
 function label(p: ChartPlayer, slot: string): string {
-  if (p.ref.side === 'ours') return slot.length <= 2 ? slot.toUpperCase() : p.position
+  // A tracked play's slots are p1, p2, …: the position says more than the number.
+  if (p.ref.side === 'ours')
+    return slot.length <= 2 && !/^p\d/.test(slot) ? slot.toUpperCase() : p.position
   if (p.position === 'LB') return slot.charAt(0).toUpperCase()
   if (p.position === 'S') return slot.slice(0, 2).toUpperCase()
   return p.position
@@ -50,6 +58,8 @@ export function EditorCanvas({
   onHit,
   onDrag,
   onDragEnd,
+  layers,
+  playT = null,
 }: EditorCanvasProps) {
   const theme = useThemePalette().editor
   // Field, lines and selection from the theme; each side's players and routes in its player colour.
@@ -108,6 +118,14 @@ export function EditorCanvas({
   const isSelected = (p: ChartPlayer) =>
     selection != null && selection.side === p.ref.side && selection.slot === p.ref.slot
   const selectedLeg = isLegRef(selection) ? selection.leg : null
+  const ourSide = state.source.side
+  const moves = (p: ChartPlayer) => layers == null || showsMovement(p, ourSide, layers)
+  const weakShown = weak.filter((w) => {
+    if (layers == null) return true
+    const p = layout.players.find((q) => q.ref.side === w.ref.side && q.ref.slot === w.ref.slot)
+    if (p == null || !moves(p)) return false
+    return layers.checks === 'all' || isSelected(p)
+  })
 
   const onPointerDown = (event: PointerEvent<SVGSVGElement>) => {
     if (onHit == null) return
@@ -207,7 +225,7 @@ export function EditorCanvas({
       </g>
       <g className="editor-routes">
         {layout.players
-          .filter((p) => p.points.length > 1)
+          .filter((p) => p.points.length > 1 && moves(p))
           .map((p) => {
             const selected = isSelected(p)
             const color = selected
@@ -268,7 +286,12 @@ export function EditorCanvas({
       </g>
       <g className="editor-players">
         {layout.players.map((p) => {
-          const { px, py } = at(p.points[0]?.x ?? 0, p.points[0]?.y ?? 0)
+          // While the play runs, each shown layer moves; a hidden one stands at its alignment.
+          const spot =
+            playT != null && moves(p)
+              ? spotAt(p.points, legsOf(p, state.source, state.look), playT)
+              : (p.points[0] ?? { x: 0, y: 0 })
+          const { px, py } = at(spot.x, spot.y)
           const selected = isSelected(p)
           const name = label(p, p.ref.slot)
           const ours = p.ref.side === 'ours'
@@ -316,9 +339,9 @@ export function EditorCanvas({
           )
         })}
       </g>
-      {weak.length > 0 && (
+      {weakShown.length > 0 && playT == null && (
         <g className="editor-weak">
-          {weak.map((w) => {
+          {weakShown.map((w) => {
             const p = layout.players.find(
               (q) => q.ref.side === w.ref.side && q.ref.slot === w.ref.slot,
             )

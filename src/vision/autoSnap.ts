@@ -98,6 +98,23 @@ export function motionShare(
   return moving / moves.length
 }
 
+/** Share of moving players per frame pair in the searched window, stamped with the earlier frame. */
+export function pixelMotion(
+  frames: readonly MotionFrame[],
+  opts: AutoSnapOptions = {},
+): { t: number; share: number }[] {
+  const maxSeconds = opts.maxSeconds ?? 4
+  const sorted = [...frames].sort((x, y) => x.t - y.t)
+  const t0 = sorted[0]?.t ?? 0
+  const window = sorted.filter((f) => f.t - t0 <= maxSeconds + 1e-9)
+  const motion: { t: number; share: number }[] = []
+  for (let i = 1; i < window.length; i++) {
+    const share = motionShare(window[i - 1]!, window[i]!, opts)
+    if (share != null) motion.push({ t: window[i - 1]!.t, share })
+  }
+  return motion
+}
+
 /** The snap, or null when no clear start of motion is found in the searched window. */
 export function findSnap(
   frames: readonly MotionFrame[],

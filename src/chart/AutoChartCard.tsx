@@ -19,15 +19,97 @@ const STEP_LABEL: Record<AutoStep, string> = {
   players: 'Players',
 }
 
+const YARD_FROM: Record<'goal line' | 'numbers' | 'last play', string> = {
+  'goal line': 'Read from the goal line',
+  numbers: 'Read from the painted numbers',
+  'last play': 'Carried over from the last play',
+}
+
+/** The line of scrimmage: what the film read, or a guess the coach sets once. */
+function YardLineField({
+  auto,
+  breakdownYard,
+  onChange,
+}: {
+  auto: StoredAuto
+  breakdownYard: number | null
+  onChange: (next: StoredAuto) => void
+}) {
+  const fix = corrected(auto, 'yardLine')
+  const coach = fix != null && fix !== '' ? Number(fix) : null
+  const film = auto.yard?.from ? auto.yard.line : null
+  const value = coach ?? film ?? breakdownYard ?? auto.yard?.line ?? null
+  if (value == null) return null
+  const half = value <= 50 ? 'own' : 'opp'
+  const n = value <= 50 ? value : 100 - value
+  const set = (h: 'own' | 'opp', yards: number) => {
+    const y = Math.max(1, Math.min(50, Math.round(yards)))
+    const v = y === 50 ? 50 : h === 'own' ? y : 100 - y
+    onChange(
+      withCorrection(auto, {
+        field: 'yardLine',
+        auto: String(auto.yard?.line ?? ''),
+        coach: String(v),
+      }),
+    )
+  }
+  const from =
+    coach != null
+      ? 'Set by you'
+      : film != null
+        ? YARD_FROM[auto.yard!.from!]
+        : breakdownYard != null
+          ? 'From your breakdown'
+          : "A guess: the film didn't show which yard line this is. Set it once."
+  return (
+    <div className="grid gap-1 text-xs">
+      <span className="text-muted-foreground">Line of scrimmage</span>
+      <div className="flex items-center gap-1.5">
+        <select
+          className={SELECT}
+          aria-label="Line of scrimmage half"
+          value={half}
+          disabled={n === 50}
+          onChange={(e) => set(e.target.value as 'own' | 'opp', n)}
+        >
+          <option value="own">Own</option>
+          <option value="opp">Opp</option>
+        </select>
+        <input
+          className={`${SELECT} w-16`}
+          type="number"
+          min={1}
+          max={50}
+          aria-label="Line of scrimmage yard line"
+          value={n}
+          onChange={(e) => {
+            const v = Number(e.target.value)
+            if (Number.isFinite(v) && v >= 1) set(half, v)
+          }}
+        />
+      </div>
+      <span
+        className="text-muted-foreground"
+        {...(coach == null && film == null && breakdownYard == null ? { role: 'status' } : {})}
+      >
+        {from}
+      </span>
+    </div>
+  )
+}
+
 export function AutoChartCard({
   auto,
   onChange,
   names,
+  breakdownYard = null,
 }: {
   auto: StoredAuto
   onChange: (next: StoredAuto) => void
   /** Short names for players by track id, e.g. "WR left (outside)". */
   names: (id: string, chart: AutoChart) => string
+  /** The line of scrimmage from the coach's own breakdown, 0 to 100, when it has one. */
+  breakdownYard?: number | null
 }) {
   const chart = auto.chart
   const steps = Object.entries(auto.steps) as [AutoStep, string][]
@@ -85,6 +167,7 @@ export function AutoChartCard({
             ))}
           </select>
         </label>
+        <YardLineField auto={auto} breakdownYard={breakdownYard} onChange={onChange} />
       </div>
       {runners.length > 0 ? (
         <ul className="grid gap-1 sm:grid-cols-2">
@@ -118,6 +201,28 @@ export function AutoChartCard({
             )
           })}
         </ul>
+      ) : null}
+      {auto.kickGuess ? (
+        <div className="flex flex-wrap items-center gap-2 text-xs" role="status">
+          <span>This looks like a {auto.kickGuess}: check it.</span>
+          <button
+            type="button"
+            className="rounded-md border px-2 py-1 hover:bg-muted"
+            onClick={() =>
+              onChange({
+                ...withCorrection(auto, { field: 'kick', auto: auto.kickGuess!, coach: 'none' }),
+                kickGuess: null,
+              })
+            }
+          >
+            This is a normal play
+          </button>
+        </div>
+      ) : null}
+      {auto.snapConfidence != null && auto.snapConfidence < 0.5 ? (
+        <p className="text-xs" role="status">
+          The snap was a close call: check it on the film and set it if it is off.
+        </p>
       ) : null}
       <p className="text-xs text-muted-foreground">
         {steps

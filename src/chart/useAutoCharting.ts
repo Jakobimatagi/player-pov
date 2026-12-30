@@ -23,6 +23,7 @@ import { fieldConfig, type FieldConfig } from '../field/fieldConfig'
 import type { Mat3 } from '../vision/calibrate'
 import type { Detector } from '../vision/detector'
 import { encodeTracks } from '../vision/trackStore'
+import { yardLineOf } from '../vision/yardAnchor'
 import type { ChartClip } from './chartClips'
 import { findingsForStatus, packetForClip } from './playPackets'
 
@@ -57,6 +58,9 @@ export function storedFromRun(run: AutoPlay): StoredAuto {
     oursOn: run.oursOn,
     corrections: [],
     snapT: run.snapT,
+    snapConfidence: run.snapConfidence,
+    kickGuess: run.kickGuess,
+    yard: { line: yardLineOf(run.spot), from: run.yardFrom },
   }
 }
 
@@ -75,6 +79,7 @@ export function useAutoCharting({
   demo,
   colors,
   ai = null,
+  onSettled,
 }: {
   clips: readonly ChartClip[]
   /** The Wide (or first) angle's file for a clip, when it can be opened on this computer. */
@@ -89,6 +94,11 @@ export function useAutoCharting({
    * default) runs no model and leaves everything as before. See `film/aiPass.ts`.
    */
   ai?: AiReaderConfig | null
+  /**
+   * A play finished, stopped for a tap or was skipped, with the snap the film found when it
+   * found one: the page sets the clip's snap and remembers the play was tried.
+   */
+  onSettled?: (clip: ChartClip, snapT: number | null) => void
 }) {
   const [status, setStatus] = useState<ReadonlyMap<string, AutoStatus>>(new Map())
   const [aiStatus, setAiStatus] = useState<ReadonlyMap<string, AiStatus>>(new Map())
@@ -169,11 +179,20 @@ export function useAutoCharting({
     for (const c of todo) set(c.id, { state: 'queued' })
     let detector: Detector | null = null
     let previousH: Mat3 | null = null
+    let previousKnown = false
     // Hash marks: the game's pick, then what the film showed on the plays before.
     let field = cfg
     const queue = ai ? aiQueue({ signal: controller.signal, timeoutMs: ai.timeoutMs }) : null
     const afterRun = (c: ChartClip, file: ExportFile, s: AutoStatus) => {
       set(c.id, s)
+      onSettled?.(
+        c,
+        s.state === 'done'
+          ? s.run.snapT
+          : s.state === 'needs' || s.state === 'skipped'
+            ? (s.partial.snapT ?? null)
+            : null,
+      )
       if (queue && ai) readWithAi(queue, ai, c, file, s)
     }
     try {
@@ -197,9 +216,11 @@ export function useAutoCharting({
             colors,
             snapT: c.snapMs != null ? c.snapMs / 1000 : null,
             previousH,
+            previousKnown,
             onProgress: (t) => set(c.id, { state: 'running', t }),
           })
           previousH = run.H0
+          previousKnown = run.yardFrom != null
           field = fieldConfig(run.hashRule)
           const saved = storedFromRun(run)
           if (!demo && teamId) {

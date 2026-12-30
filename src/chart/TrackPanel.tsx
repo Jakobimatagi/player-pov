@@ -28,16 +28,19 @@ import {
   NeedsTap,
   SkipPlay,
   SNAP_SEARCH_SECONDS,
+  SURE_SNAP,
   type AutoPlay,
   type TeamColors,
 } from '../film/autoPlay'
 import { AutoChartCard } from './AutoChartCard'
-import { corrected, playerName } from './autoChartLabels'
+import { corrected, losYardLine, playerName } from './autoChartLabels'
+import { breakdownYardLine } from '../vision/yardAnchor'
 import { autoChart } from '../vision/autoChart'
 import { storedFromRun, type AutoStatus } from './useAutoCharting'
 import type { FormationTemplate } from '../diagram/templates'
 import { fieldConfig, type HashRule } from '../field/fieldConfig'
-import { findSnap } from '../vision/autoSnap'
+import { findSnap, pixelMotion } from '../vision/autoSnap'
+import { snapFromMotion } from '../vision/snapOnField'
 import { project, type Mat3, type Point } from '../vision/calibrate'
 import type { Detector } from '../vision/detector'
 import { guessFormation, snapSeedsToPlayers } from '../vision/formationGuess'
@@ -85,6 +88,8 @@ type Step =
 
 /** The last calibration accepted per camera angle in this tab: the next clip starts from it. */
 const lastCalibration = new Map<string, Mat3>()
+/** Whether that field's yard lines were known (the coach's picks, the paint, the last play). */
+const lastKnown = new Map<string, boolean>()
 
 /** Players found in a frame, in field yards. */
 function playersInYards(H: Mat3, frame: FrameDetections | null): Point[] {
@@ -198,6 +203,8 @@ export function useClipTracking({
   const [warnings, setWarnings] = useState<string[]>([])
   const [error, setError] = useState<string | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
+  /** The last run skipped the play as a kick; the coach can say it is a normal play. */
+  const [skippedKick, setSkippedKick] = useState(false)
   const [restored, setRestored] = useState(false)
   const [proposal, setProposal] = useState<{ H: Mat3; used: number } | null>(null)
   const [chosen, setChosen] = useState<ChartStart | null>(null)
@@ -313,14 +320,17 @@ export function useClipTracking({
         frames.push({ t: result.t, detections: result.detections })
       }
       setEarly(frames)
-      const guess = findSnap(frames, { maxSeconds: SNAP_SEARCH_SECONDS })
+      // The strict rule first; else the best guess from when motion steps up, marked unsure.
+      const guess =
+        findSnap(frames, { maxSeconds: SNAP_SEARCH_SECONDS }) ??
+        snapFromMotion(pixelMotion(frames, { maxSeconds: SNAP_SEARCH_SECONDS }))
       if (guess == null) {
         setError('No clear snap in the first seconds. Step to it and press Set snap.')
       } else {
         onSnap(snapFromTime(clip, guess.t))
         await controls.current?.seekTo(guess.t)
         setNotice(
-          `Snap found at ${formatClipTime(guess.t)}${guess.confidence < 0.5 ? ' (not sure: check it)' : ''}.`,
+          `Snap found at ${formatClipTime(guess.t)}${guess.confidence < SURE_SNAP ? ' (not sure: check it)' : ''}.`,
         )
       }
     } catch (err) {
@@ -400,6 +410,7 @@ export function useClipTracking({
     if (media == null) return
     const next = { H, angle: media.angle }
     lastCalibration.set(media.angle, H)
+    lastKnown.set(media.angle, true)
     setProposal(null)
     setCalibration(next)
     setSnap(null)
@@ -467,6 +478,8 @@ export function useClipTracking({
       name: playName(clip),
       ...(formation ? { formation } : {}),
     })
+    const yard = losYardLine(labels, clip)
+    if (yard != null) play.source.ballSpot = { ...play.source.ballSpot, yardLine: yard }
     setWarnings(play.warnings)
     onTracked(play)
   }
@@ -570,6 +583,7 @@ export function useClipTracking({
     const angle = media?.angle ?? 'Wide'
     setHashRule(run.hashRule)
     lastCalibration.set(angle, H)
+    lastKnown.set(angle, run.yardFrom != null)
     setCalibration({ H, angle })
     setSnap(run.spot)
     setDirection(run.spot.direction)
@@ -600,10 +614,11 @@ export function useClipTracking({
     }
   }
 
-  async function chartForMe() {
+  async function chartForMe(opts: { notKick?: boolean } = {}) {
     if (media == null) return
     setError(null)
     setNotice(null)
+    setSkippedKick(false)
     setStep('auto')
     setAutoT(0)
     const controller = new AbortController()
@@ -621,6 +636,8 @@ export function useClipTracking({
         colors: colors ?? null,
         snapT,
         previousH: previous ?? null,
+        previousKnown: lastKnown.get(media.angle) ?? false,
+        notKick: opts.notKick ?? false,
         onProgress: setAutoT,
       })
       if (snapT == null) onSnap(snapFromTime(clip, run.snapT))
@@ -633,6 +650,7 @@ export function useClipTracking({
       } else if (err instanceof SkipPlay) {
         setStep('idle')
         setNotice(err.message)
+        setSkippedKick(true)
       } else if (err instanceof NeedsTap) {
         setAutoSaved({
           chart: null,
@@ -966,6 +984,7 @@ export function useClipTracking({
                 if (result && snap) finish(result, snap, next)
               }}
               names={playerName}
+              breakdownYard={breakdownYardLine(clip.yardLine, clip.side)}
             />
           ) : null}
           <div
@@ -1104,6 +1123,16 @@ export function useClipTracking({
         </p>
       ) : null}
       {notice ? <p className="text-sm">{notice}</p> : null}
+      {skippedKick || (auto?.state === 'skipped' && step === 'idle') ? (
+        <div className="flex flex-wrap items-center gap-2">
+          {auto?.state === 'skipped' && !skippedKick ? (
+            <p className="text-sm">{auto.message}</p>
+          ) : null}
+          <Button size="sm" variant="outline" onClick={() => void chartForMe({ notKick: true })}>
+            This is a normal play
+          </Button>
+        </div>
+      ) : null}
     </section>
   )
 

@@ -20,8 +20,9 @@ import {
 import { Button } from '@/components/ui/button'
 import { fieldConfig } from '../field/fieldConfig'
 import { useAutoCharting, teamColors, type AutoStatus } from './useAutoCharting'
-import type { TeamColors } from '../film/autoPlay'
+import { SURE_SNAP, type TeamColors } from '../film/autoPlay'
 import { autoResultsFile } from './autoResults'
+import { markTried, playsToStart, triedClips } from './autoResume'
 import { aiTestSetEnabled } from './aiTestSet'
 import { AiTestPanel } from './AiTestPanel'
 import { loadGameColors, type GameColors } from '../film/gameColors'
@@ -31,6 +32,7 @@ import { cn } from '@/lib/utils'
 import { CoachLayout } from '../app/CoachLayout'
 import { getAuthSnap, startAuth, subscribeAuth } from '../auth/session'
 import { loadChartGame, setClipSnap, type ChartGame } from '../data/chart'
+import { recordSnapCorrection } from '../data/clipTracks'
 import { listFolders } from '../data/plays'
 import { downloadClipVideo, storedClipIds } from '../data/clipVideos'
 import { supabase } from '../data/supabase'
@@ -47,6 +49,7 @@ import {
   NO_FILTER,
   SIDE_LABEL,
   situation,
+  snapFromTime,
   type ChartClip,
   type ClipFilter,
 } from './chartClips'
@@ -179,6 +182,7 @@ export function ChartPage() {
   const cfg = useMemo(() => fieldConfig(hashRule), [hashRule])
   // The game's own colours (any computer), else what this computer kept.
   const colors = useMemo(() => teamColors(remoteColors ?? local), [remoteColors, local])
+  const storage = typeof localStorage === 'undefined' ? null : localStorage
   const wideFile = (c: ChartClip) => {
     const wide = c.files.find((f) => /wide/i.test(f.angle)) ?? c.files[0]
     return wide ? (matched.get(clipFileKey(c.id, wide.angle)) ?? null) : null
@@ -199,10 +203,38 @@ export function ChartPage() {
     // The model's second look at each play. Null runs no model. To try one, pass
     // { reader, model } with a PlayReader from film/aiPass.ts.
     ai: null,
+    onSettled: (c, snapT) => {
+      markTried(storage, gameId, c.id)
+      // The film's snap, set on the clip when the coach hasn't set one.
+      if (snapT != null && c.snapMs == null) void saveSnap(c, snapFromTime(c, snapT), 'auto')
+    },
   })
+  // Chart by themselves: once the clips are open, every play not charted or tried yet.
+  const autoStarted = useRef(false)
+  useEffect(() => {
+    if (autoStarted.current || autoRun.running || files == null || clips.length === 0) return
+    const todo = playsToStart(clips, triedClips(storage, gameId), (c) => wideFile(c) != null)
+    autoStarted.current = true
+    if (todo.length > 0) void autoRun.runAll(todo)
+    // Runs once per opened export; the rest are read when it runs.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [files, clips.length, matched])
+  // The detector runs in this tab: closing it stops the run, so ask first.
+  useEffect(() => {
+    if (!autoRun.running) return
+    const warn = (e: BeforeUnloadEvent) => {
+      e.preventDefault()
+    }
+    window.addEventListener('beforeunload', warn)
+    return () => window.removeEventListener('beforeunload', warn)
+  }, [autoRun.running])
   const autoDone = [...autoRun.status.values()].filter((v) => v.state === 'done').length
   const autoNeeds = [...autoRun.status.values()].filter((v) => v.state === 'needs').length
   const autoSkipped = [...autoRun.status.values()].filter((v) => v.state === 'skipped').length
+  // Charted, but with a close call on the snap or a kick look: worth a quick look.
+  const autoCheck = [...autoRun.status.values()].filter(
+    (v) => v.state === 'done' && (v.run.snapConfidence < SURE_SNAP || v.run.kickGuess != null),
+  ).length
 
   function saveAutoResults() {
     const blob = new Blob(
@@ -267,7 +299,11 @@ export function ChartPage() {
     )
   }
 
-  async function saveSnap(target: ChartClip, snapMs: number | null) {
+  async function saveSnap(
+    target: ChartClip,
+    snapMs: number | null,
+    by: 'coach' | 'auto' = 'coach',
+  ) {
     setSnapError(null)
     const before = target.snapMs
     updateClip(target.id, { snapMs })
@@ -275,6 +311,12 @@ export function ChartPage() {
     setSnapBusy(true)
     try {
       await setClipSnap(target.id, snapMs)
+      // A coach's snap that differs from the film's is kept as a label for tuning the finder.
+      if (by === 'coach' && snapMs != null && teamId) {
+        await recordSnapCorrection({ clipId: target.id, teamId, coachT: snapMs / 1000 }).catch(
+          () => {},
+        )
+      }
     } catch (err) {
       updateClip(target.id, { snapMs: before })
       setSnapError(message(err, 'Could not save the snap.'))
@@ -383,10 +425,15 @@ export function ChartPage() {
                   <p className="text-xs text-muted-foreground tabular-nums" role="status">
                     {autoDone} charted with no taps · {autoNeeds} need a tap
                     {autoSkipped ? ` · ${autoSkipped} special teams skipped` : ''}
+                    {autoCheck ? ` · ${autoCheck} to check` : ''}
+                    {autoRun.running ? '. Keep this page open while it charts.' : ''}
                   </p>
                 ) : (
                   <p className="text-xs text-muted-foreground">
-                    Finds the snap, field, players, formation, routes and play type on every play.
+                    Starts by itself when the clips open: finds the snap, field, players, formation,
+                    routes and play type on every play. Keep this page open while it runs; if you
+                    close it, it picks up with the plays it hasn&apos;t done the next time you open
+                    the game.
                     {colors
                       ? ''
                       : ' Jersey colours from loading the game help it tell the teams apart.'}
@@ -533,7 +580,7 @@ export function ChartPage() {
               }
               snapBusy={snapBusy}
               snapError={snapError}
-              onSnap={(ms) => void saveSnap(clip, ms)}
+              onSnap={(ms, by) => void saveSnap(clip, ms, by)}
               teamId={teamId}
               demo={demo}
               templates={templates.templates}
@@ -583,7 +630,8 @@ function ClipWorkspace({
   dropzone: ReactNode
   snapBusy: boolean
   snapError: string | null
-  onSnap: (snapMs: number | null) => void
+  /** `by` says who set it: the coach's own tap, or the film. */
+  onSnap: (snapMs: number | null, by: 'coach' | 'auto') => void
   teamId: string | null
   demo: boolean
   templates: readonly FormationTemplate[]
@@ -614,7 +662,7 @@ function ClipWorkspace({
     demo,
     templates,
     onTracked: setTracked,
-    onSnap: (ms) => onSnap(ms),
+    onSnap: (ms) => onSnap(ms, 'auto'),
     auto,
     colors: colors ?? null,
     defaultHashRule: hashRule,
@@ -639,7 +687,7 @@ function ClipWorkspace({
               clip={clip}
               files={files}
               snapBusy={snapBusy}
-              onSnap={onSnap}
+              onSnap={(ms) => onSnap(ms, 'coach')}
               overlay={tracking.overlay}
               controls={controls}
               onMedia={setMedia}
@@ -683,6 +731,8 @@ function AutoBadge({ status }: { status: AutoStatus | undefined }) {
   if (status.state === 'running' || status.state === 'queued')
     return <Loader2 className="size-4 animate-spin text-muted-foreground" aria-label="Charting" />
   if (status.state === 'skipped') return <span className="text-xs text-muted-foreground">Kick</span>
+  if (status.state === 'done' && (status.run.snapConfidence < SURE_SNAP || status.run.kickGuess))
+    return <CircleAlert className="size-4 text-amber-600" aria-label="Charted, check the flag" />
   if (status.state === 'done')
     return <Sparkles className="size-4 text-primary" aria-label="Charted for you, check it" />
   return <CircleAlert className="size-4 text-amber-600" aria-label="Needs a tap" />
