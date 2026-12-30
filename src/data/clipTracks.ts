@@ -37,6 +37,8 @@ export interface StoredAuto {
   snapT?: number
   /** 0 to 1: how sure the film was of the snap. Under 0.5 the play is flagged to check it. */
   snapConfidence?: number
+  /** A kick the alignment looked like, though it was charted anyway. */
+  kickGuess?: 'kickoff' | 'punt or field goal' | null
   /** A model's second look at the play, when one ran. Rows saved before it have none. */
   ai?: StoredAi
 }

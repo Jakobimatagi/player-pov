@@ -119,6 +119,28 @@ export function AutoChartCard({
           })}
         </ul>
       ) : null}
+      {auto.kickGuess ? (
+        <div className="flex flex-wrap items-center gap-2 text-xs" role="status">
+          <span>This looks like a {auto.kickGuess}: check it.</span>
+          <button
+            type="button"
+            className="rounded-md border px-2 py-1 hover:bg-muted"
+            onClick={() =>
+              onChange({
+                ...withCorrection(auto, { field: 'kick', auto: auto.kickGuess!, coach: 'none' }),
+                kickGuess: null,
+              })
+            }
+          >
+            This is a normal play
+          </button>
+        </div>
+      ) : null}
+      {auto.snapConfidence != null && auto.snapConfidence < 0.5 ? (
+        <p className="text-xs" role="status">
+          The snap was a close call: check it on the film and set it if it is off.
+        </p>
+      ) : null}
       <p className="text-xs text-muted-foreground">
         {steps
           .map(

@@ -19,6 +19,8 @@ import {
 import { breadcrumb, type Folder } from '../playbook/folders'
 import { WeakPointNav } from '../editor/WeakPointNav'
 import type { TrackedPlay } from '../vision/toSource'
+import { ALL_LAYERS, type ChartLayers } from '../editor/chartLayers'
+import { LayerFilters } from './LayerFilters'
 import { playName, type ChartClip } from './chartClips'
 import { startChart } from './chartStart'
 
@@ -86,6 +88,8 @@ export function ChartEditor({
   const drag = useRef<Drag | null>(null)
   // A tracked play replaced the canvas and isn't saved yet (load leaves `dirty` false).
   const [trackedUnsaved, setTrackedUnsaved] = useState(false)
+  // What is drawn, to check one layer at a time. Never changes the chart itself.
+  const [layers, setLayers] = useState<ChartLayers>(ALL_LAYERS)
 
   // Bring in a play the tracker drew, keeping this clip's saved play (if any) as its base, so
   // saving makes a new version of it. Done while rendering, when `tracked` changes.
@@ -398,8 +402,11 @@ export function ChartEditor({
         }}
       />
 
+      <LayerFilters layers={layers} onChange={setLayers} />
+
       <div ref={box} className="min-w-0 overflow-hidden rounded-xl border">
         <EditorCanvas
+          layers={layers}
           state={state}
           width={width}
           height={height}

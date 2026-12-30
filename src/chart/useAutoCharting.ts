@@ -58,6 +58,7 @@ export function storedFromRun(run: AutoPlay): StoredAuto {
     corrections: [],
     snapT: run.snapT,
     snapConfidence: run.snapConfidence,
+    kickGuess: run.kickGuess,
   }
 }
 

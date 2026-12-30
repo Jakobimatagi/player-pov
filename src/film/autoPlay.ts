@@ -18,6 +18,7 @@ import {
   mergeTiles,
   missingLinemen,
   specialTeams,
+  puntLook,
   tilesOver,
   type Box,
   type SpecialTeams,
@@ -97,6 +98,8 @@ export interface AutoPlayInput {
   previousH?: Mat3 | null
   /** Seconds of the clip searched for the snap. Default 9 (some clips start well before it). */
   snapSearch?: number
+  /** The coach says this is a normal play: never skip it as a kick. */
+  notKick?: boolean
   /**
    * Read the clip again from the start: used to take the snap frame at full size, for a closer
    * look at the line and to see referees' stripes. Without it the run works from the small copy.
@@ -123,6 +126,11 @@ export interface AutoPlay {
   hashRule: HashRule
   /** 0 to 1: how sure the snap is when the film found it; 1 when the coach set it. */
   snapConfidence: number
+  /**
+   * A kick the alignment looks like, though the play was charted anyway: the coach checks it.
+   * Null for a normal play, or when the coach said it was one.
+   */
+  kickGuess: SpecialTeams | null
 }
 
 /** Width the field is read at: enough for the paint, quick to scan. */
@@ -402,7 +410,7 @@ export async function autoPlay(input: AutoPlayInput): Promise<AutoPlay> {
     })),
   )
   // A kickoff has no line of scrimmage, so it is only asked about when none was found.
-  if (ball == null) {
+  if (ball == null && !input.notKick) {
     const kickEarly = specialTeams(
       dets.map((d) => project(H0, footPoint(d))),
       null,
@@ -438,12 +446,17 @@ export async function autoPlay(input: AutoPlayInput): Promise<AutoPlay> {
   const found = trimmed.map(({ d, at }) => ({ d, at }))
   teams = trimmed.map((p) => p.team)
 
-  // A punt or field goal: an offensive player far behind the center.
-  const kick = specialTeams(
-    trimmed.filter((p) => ball.offenseTeam == null || p.team === ball.offenseTeam).map((p) => p.at),
-    spot,
-  )
-  if (kick) throw new SkipPlay(kick, { snapT, H0, spot, hashRule: rule })
+  // Two lines faced off at the ball, so this is a play from scrimmage. A punt or field goal also
+  // starts from scrimmage: a player far behind the center makes it worth a look, never a skip.
+  const kickGuess = input.notKick
+    ? null
+    : puntLook(
+        trimmed
+          .filter((p) => ball.offenseTeam == null || p.team === ball.offenseTeam)
+          .map((p) => p.at),
+        spot,
+      )
+  if (kickGuess) notes.push('This may be a punt or field goal: check it.')
 
   // Offense and defense: by colour when it settled it, else by side of the line.
   const offenseColor = ball.offenseTeam
@@ -513,5 +526,6 @@ export async function autoPlay(input: AutoPlayInput): Promise<AutoPlay> {
     notes,
     hashRule: rule,
     snapConfidence,
+    kickGuess,
   }
 }

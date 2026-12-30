@@ -200,6 +200,8 @@ export function useClipTracking({
   const [warnings, setWarnings] = useState<string[]>([])
   const [error, setError] = useState<string | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
+  /** The last run skipped the play as a kick; the coach can say it is a normal play. */
+  const [skippedKick, setSkippedKick] = useState(false)
   const [restored, setRestored] = useState(false)
   const [proposal, setProposal] = useState<{ H: Mat3; used: number } | null>(null)
   const [chosen, setChosen] = useState<ChartStart | null>(null)
@@ -605,10 +607,11 @@ export function useClipTracking({
     }
   }
 
-  async function chartForMe() {
+  async function chartForMe(opts: { notKick?: boolean } = {}) {
     if (media == null) return
     setError(null)
     setNotice(null)
+    setSkippedKick(false)
     setStep('auto')
     setAutoT(0)
     const controller = new AbortController()
@@ -626,6 +629,7 @@ export function useClipTracking({
         colors: colors ?? null,
         snapT,
         previousH: previous ?? null,
+        notKick: opts.notKick ?? false,
         onProgress: setAutoT,
       })
       if (snapT == null) onSnap(snapFromTime(clip, run.snapT))
@@ -638,6 +642,7 @@ export function useClipTracking({
       } else if (err instanceof SkipPlay) {
         setStep('idle')
         setNotice(err.message)
+        setSkippedKick(true)
       } else if (err instanceof NeedsTap) {
         setAutoSaved({
           chart: null,
@@ -1109,6 +1114,16 @@ export function useClipTracking({
         </p>
       ) : null}
       {notice ? <p className="text-sm">{notice}</p> : null}
+      {skippedKick || (auto?.state === 'skipped' && step === 'idle') ? (
+        <div className="flex flex-wrap items-center gap-2">
+          {auto?.state === 'skipped' && !skippedKick ? (
+            <p className="text-sm">{auto.message}</p>
+          ) : null}
+          <Button size="sm" variant="outline" onClick={() => void chartForMe({ notKick: true })}>
+            This is a normal play
+          </Button>
+        </div>
+      ) : null}
     </section>
   )
 
