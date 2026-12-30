@@ -1,4 +1,5 @@
 import { showsMovement, type ChartLayers } from './chartLayers'
+import { legsOf, spotAt } from './chartPlayback'
 import { useMemo, type PointerEvent } from 'react'
 import { FIELD_LENGTH, FIELD_WIDTH } from '../play/coords'
 import { fieldConfig, type FieldConfig } from '../field/fieldConfig'
@@ -29,6 +30,8 @@ export interface EditorCanvasProps {
   onDragEnd?: () => void
   /** Which movement is drawn. Default: all of it, with check marks on every player. */
   layers?: ChartLayers
+  /** Seconds after the snap, while the play runs: players are drawn where they are then. */
+  playT?: number | null
 }
 
 function label(p: ChartPlayer, slot: string): string {
@@ -56,6 +59,7 @@ export function EditorCanvas({
   onDrag,
   onDragEnd,
   layers,
+  playT = null,
 }: EditorCanvasProps) {
   const theme = useThemePalette().editor
   // Field, lines and selection from the theme; each side's players and routes in its player colour.
@@ -282,7 +286,12 @@ export function EditorCanvas({
       </g>
       <g className="editor-players">
         {layout.players.map((p) => {
-          const { px, py } = at(p.points[0]?.x ?? 0, p.points[0]?.y ?? 0)
+          // While the play runs, each shown layer moves; a hidden one stands at its alignment.
+          const spot =
+            playT != null && moves(p)
+              ? spotAt(p.points, legsOf(p, state.source, state.look), playT)
+              : (p.points[0] ?? { x: 0, y: 0 })
+          const { px, py } = at(spot.x, spot.y)
           const selected = isSelected(p)
           const name = label(p, p.ref.slot)
           const ours = p.ref.side === 'ours'
@@ -330,7 +339,7 @@ export function EditorCanvas({
           )
         })}
       </g>
-      {weakShown.length > 0 && (
+      {weakShown.length > 0 && playT == null && (
         <g className="editor-weak">
           {weakShown.map((w) => {
             const p = layout.players.find(

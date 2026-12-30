@@ -21,6 +21,7 @@ import { WeakPointNav } from '../editor/WeakPointNav'
 import type { TrackedPlay } from '../vision/toSource'
 import { ALL_LAYERS, type ChartLayers } from '../editor/chartLayers'
 import { LayerFilters } from './LayerFilters'
+import { ChartPlayback } from './ChartPlayback'
 import { playName, type ChartClip } from './chartClips'
 import { startChart } from './chartStart'
 
@@ -90,6 +91,8 @@ export function ChartEditor({
   const [trackedUnsaved, setTrackedUnsaved] = useState(false)
   // What is drawn, to check one layer at a time. Never changes the chart itself.
   const [layers, setLayers] = useState<ChartLayers>(ALL_LAYERS)
+  // Seconds after the snap while the charted play runs; null when it is still.
+  const [playT, setPlayT] = useState<number | null>(null)
 
   // Bring in a play the tracker drew, keeping this clip's saved play (if any) as its base, so
   // saving makes a new version of it. Done while rendering, when `tracked` changes.
@@ -403,10 +406,18 @@ export function ChartEditor({
       />
 
       <LayerFilters layers={layers} onChange={setLayers} />
+      <ChartPlayback
+        state={state}
+        layout={layout}
+        snapSeconds={clip.snapMs != null ? clip.snapMs / 1000 : null}
+        onSeek={onSeek}
+        onTime={setPlayT}
+      />
 
       <div ref={box} className="min-w-0 overflow-hidden rounded-xl border">
         <EditorCanvas
           layers={layers}
+          playT={playT}
           state={state}
           width={width}
           height={height}
