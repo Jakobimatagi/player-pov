@@ -28,6 +28,7 @@ import {
   NeedsTap,
   SkipPlay,
   SNAP_SEARCH_SECONDS,
+  SURE_SNAP,
   type AutoPlay,
   type TeamColors,
 } from '../film/autoPlay'
@@ -37,7 +38,8 @@ import { autoChart } from '../vision/autoChart'
 import { storedFromRun, type AutoStatus } from './useAutoCharting'
 import type { FormationTemplate } from '../diagram/templates'
 import { fieldConfig, type HashRule } from '../field/fieldConfig'
-import { findSnap } from '../vision/autoSnap'
+import { findSnap, pixelMotion } from '../vision/autoSnap'
+import { snapFromMotion } from '../vision/snapOnField'
 import { project, type Mat3, type Point } from '../vision/calibrate'
 import type { Detector } from '../vision/detector'
 import { guessFormation, snapSeedsToPlayers } from '../vision/formationGuess'
@@ -313,14 +315,17 @@ export function useClipTracking({
         frames.push({ t: result.t, detections: result.detections })
       }
       setEarly(frames)
-      const guess = findSnap(frames, { maxSeconds: SNAP_SEARCH_SECONDS })
+      // The strict rule first; else the best guess from when motion steps up, marked unsure.
+      const guess =
+        findSnap(frames, { maxSeconds: SNAP_SEARCH_SECONDS }) ??
+        snapFromMotion(pixelMotion(frames, { maxSeconds: SNAP_SEARCH_SECONDS }))
       if (guess == null) {
         setError('No clear snap in the first seconds. Step to it and press Set snap.')
       } else {
         onSnap(snapFromTime(clip, guess.t))
         await controls.current?.seekTo(guess.t)
         setNotice(
-          `Snap found at ${formatClipTime(guess.t)}${guess.confidence < 0.5 ? ' (not sure: check it)' : ''}.`,
+          `Snap found at ${formatClipTime(guess.t)}${guess.confidence < SURE_SNAP ? ' (not sure: check it)' : ''}.`,
         )
       }
     } catch (err) {

@@ -27,6 +27,7 @@ import {
 import { autoChart, assignRoles, type AutoChart } from '../vision/autoChart'
 import { findSnapSpot } from '../vision/autoBall'
 import { findSnap } from '../vision/autoSnap'
+import { findSnapOnField } from '../vision/snapOnField'
 import { project, type Mat3, type Point } from '../vision/calibrate'
 import type { SampledFrame } from '../vision/decode'
 import { FieldFollower, refitField } from '../vision/fieldFollow'
@@ -120,6 +121,8 @@ export interface AutoPlay {
   notes: string[]
   /** The hash rule the field fit settled on. */
   hashRule: HashRule
+  /** 0 to 1: how sure the snap is when the film found it; 1 when the coach set it. */
+  snapConfidence: number
 }
 
 /** Width the field is read at: enough for the paint, quick to scan. */
@@ -127,6 +130,9 @@ const FIT_WIDTH = 640
 
 /** Seconds searched for the snap: coaches' clips often hold 5 or 6 seconds before it. */
 export const SNAP_SEARCH_SECONDS = 9
+
+/** Below this the snap is a best guess, kept but flagged for the coach to check. */
+export const SURE_SNAP = 0.5
 
 const RULE_NAME: Record<HashRule, string> = { NFHS: 'high school', NCAA: 'college', NFL: 'NFL' }
 
@@ -258,12 +264,17 @@ export async function autoPlay(input: AutoPlayInput): Promise<AutoPlay> {
 
   // The snap.
   let snapT = input.snapT ?? null
+  let snapConfidence = 1
   if (snapT != null) steps.snap = 'hint'
   else {
-    const guess = findSnap(frames, { maxSeconds: search })
+    // In yards on the field first; in pixels where the field couldn't be read.
+    const guess =
+      findSnapOnField(frames, Hs, { maxSeconds: search }) ??
+      findSnap(frames, { maxSeconds: search })
     if (guess == null) throw new NeedsTap('snap', 'No clear snap in the first seconds.')
     snapT = guess.t
-    if (guess.confidence < 0.5) notes.push('The snap was a close call.')
+    snapConfidence = guess.confidence
+    if (guess.confidence < SURE_SNAP) notes.push('The snap was a close call: check it.')
   }
   let idx = frames.findIndex((f) => f.t >= snapT! - 0.06)
   if (idx < 0) idx = 0
@@ -501,5 +512,6 @@ export async function autoPlay(input: AutoPlayInput): Promise<AutoPlay> {
     steps,
     notes,
     hashRule: rule,
+    snapConfidence,
   }
 }
