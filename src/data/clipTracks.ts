@@ -164,3 +164,35 @@ export async function saveClipAi(input: {
     tracks: row.tracks,
   })
 }
+
+/**
+ * The coach set the snap on a clip the film already charted: keep the film's snap and the coach's
+ * as a correction, a label for tuning the snap finder later. No-op without an auto chart, or when
+ * the two are within a frame of each other.
+ */
+export async function recordSnapCorrection(input: {
+  clipId: string
+  teamId: string
+  coachT: number
+}): Promise<void> {
+  const row = await loadClipTracks(input.clipId)
+  const chart = row?.chart
+  const autoT = chart?.auto?.snapT
+  if (!row || !chart?.auto || autoT == null || Math.abs(autoT - input.coachT) < 0.05) return
+  await saveClipTracks({
+    clipId: input.clipId,
+    teamId: input.teamId,
+    homography: row.homography,
+    chart: {
+      ...chart,
+      auto: {
+        ...chart.auto,
+        corrections: [
+          ...chart.auto.corrections.filter((c) => c.field !== 'snap'),
+          { field: 'snap', auto: autoT.toFixed(2), coach: input.coachT.toFixed(2) },
+        ],
+      },
+    },
+    tracks: row.tracks,
+  })
+}

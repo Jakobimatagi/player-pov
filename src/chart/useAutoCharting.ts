@@ -77,6 +77,7 @@ export function useAutoCharting({
   demo,
   colors,
   ai = null,
+  onSettled,
 }: {
   clips: readonly ChartClip[]
   /** The Wide (or first) angle's file for a clip, when it can be opened on this computer. */
@@ -91,6 +92,11 @@ export function useAutoCharting({
    * default) runs no model and leaves everything as before. See `film/aiPass.ts`.
    */
   ai?: AiReaderConfig | null
+  /**
+   * A play finished, stopped for a tap or was skipped, with the snap the film found when it
+   * found one: the page sets the clip's snap and remembers the play was tried.
+   */
+  onSettled?: (clip: ChartClip, snapT: number | null) => void
 }) {
   const [status, setStatus] = useState<ReadonlyMap<string, AutoStatus>>(new Map())
   const [aiStatus, setAiStatus] = useState<ReadonlyMap<string, AiStatus>>(new Map())
@@ -176,6 +182,14 @@ export function useAutoCharting({
     const queue = ai ? aiQueue({ signal: controller.signal, timeoutMs: ai.timeoutMs }) : null
     const afterRun = (c: ChartClip, file: ExportFile, s: AutoStatus) => {
       set(c.id, s)
+      onSettled?.(
+        c,
+        s.state === 'done'
+          ? s.run.snapT
+          : s.state === 'needs' || s.state === 'skipped'
+            ? (s.partial.snapT ?? null)
+            : null,
+      )
       if (queue && ai) readWithAi(queue, ai, c, file, s)
     }
     try {
