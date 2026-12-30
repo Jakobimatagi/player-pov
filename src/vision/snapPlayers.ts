@@ -103,35 +103,41 @@ export function wrongShirts(
   return out
 }
 
+/**
+ * A kickoff: eight or more players in one line across the field, spread sideline to sideline,
+ * with no crowd anywhere along it. Ask it only when no line of scrimmage was found: a spread
+ * offense whose linemen merged into a few boxes looks the same.
+ */
+export function kickoffLine(players: readonly Point[]): boolean {
+  if (players.length < 8) return false
+  for (const p of players) {
+    const inLine = players.filter((q) => Math.abs(q.x - p.x) <= 1.5)
+    if (inLine.length < 8) continue
+    const ys = inLine.map((q) => q.y).sort((a, b) => a - b)
+    if (ys.at(-1)! - ys[0]! < 35) continue
+    const near = players.filter((q) => Math.abs(q.x - p.x) <= 3).map((q) => q.y)
+    const crowd = Math.max(...near.map((y) => near.filter((v) => v >= y && v <= y + 8).length))
+    if (crowd < 5) return true
+  }
+  return false
+}
+
+/** A punt or field goal look: someone straight behind the center, 11 to 16 yards deep. */
+export function puntLook(offense: readonly Point[], spot: SnapSpot): SpecialTeams | null {
+  const deep = offense.some((p) => {
+    const dx = spot.direction * (p.x - spot.losX)
+    return dx <= -11 && dx >= -16 && Math.abs(p.y - spot.ballY) <= 2.5
+  })
+  return deep ? 'punt or field goal' : null
+}
+
 /** A kick, from where players stand at the snap (field yards). */
 export function specialTeams(
   players: readonly Point[],
   spot: SnapSpot | null,
 ): SpecialTeams | null {
-  if (players.length >= 8) {
-    // Kickoff: eight or more players in one line across the field, spread side line to side
-    // line and evenly, with no crowd anywhere along it (a scrimmage line has its linemen
-    // shoulder to shoulder).
-    for (const p of players) {
-      const inLine = players.filter((q) => Math.abs(q.x - p.x) <= 1.5)
-      if (inLine.length < 8) continue
-      const ys = inLine.map((q) => q.y).sort((a, b) => a - b)
-      if (ys.at(-1)! - ys[0]! < 35) continue
-      const near = players.filter((q) => Math.abs(q.x - p.x) <= 3).map((q) => q.y)
-      const crowd = Math.max(...near.map((y) => near.filter((v) => v >= y && v <= y + 8).length))
-      if (crowd < 5) return 'kickoff'
-    }
-  }
-  if (spot) {
-    // Punt or field goal: someone straight behind the center, eleven yards or more deep.
-    const deep = players.some((p) => {
-      const dx = spot.direction * (p.x - spot.losX)
-      const dy = Math.abs(p.y - spot.ballY)
-      return dx <= -6.5 && dx >= -16 && dy <= 2.5 && dx <= -11
-    })
-    if (deep) return 'punt or field goal'
-  }
-  return null
+  if (kickoffLine(players)) return 'kickoff'
+  return spot ? puntLook(players, spot) : null
 }
 
 /** Usual splits from the center, yards toward the offense's left. */

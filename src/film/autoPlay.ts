@@ -18,6 +18,7 @@ import {
   mergeTiles,
   missingLinemen,
   specialTeams,
+  puntLook,
   tilesOver,
   type Box,
   type SpecialTeams,
@@ -27,6 +28,7 @@ import {
 import { autoChart, assignRoles, type AutoChart } from '../vision/autoChart'
 import { findSnapSpot } from '../vision/autoBall'
 import { findSnap } from '../vision/autoSnap'
+import { findSnapOnField } from '../vision/snapOnField'
 import { project, type Mat3, type Point } from '../vision/calibrate'
 import type { SampledFrame } from '../vision/decode'
 import { FieldFollower, refitField } from '../vision/fieldFollow'
@@ -96,6 +98,8 @@ export interface AutoPlayInput {
   previousH?: Mat3 | null
   /** Seconds of the clip searched for the snap. Default 9 (some clips start well before it). */
   snapSearch?: number
+  /** The coach says this is a normal play: never skip it as a kick. */
+  notKick?: boolean
   /**
    * Read the clip again from the start: used to take the snap frame at full size, for a closer
    * look at the line and to see referees' stripes. Without it the run works from the small copy.
@@ -120,6 +124,13 @@ export interface AutoPlay {
   notes: string[]
   /** The hash rule the field fit settled on. */
   hashRule: HashRule
+  /** 0 to 1: how sure the snap is when the film found it; 1 when the coach set it. */
+  snapConfidence: number
+  /**
+   * A kick the alignment looks like, though the play was charted anyway: the coach checks it.
+   * Null for a normal play, or when the coach said it was one.
+   */
+  kickGuess: SpecialTeams | null
 }
 
 /** Width the field is read at: enough for the paint, quick to scan. */
@@ -127,6 +138,9 @@ const FIT_WIDTH = 640
 
 /** Seconds searched for the snap: coaches' clips often hold 5 or 6 seconds before it. */
 export const SNAP_SEARCH_SECONDS = 9
+
+/** Below this the snap is a best guess, kept but flagged for the coach to check. */
+export const SURE_SNAP = 0.5
 
 const RULE_NAME: Record<HashRule, string> = { NFHS: 'high school', NCAA: 'college', NFL: 'NFL' }
 
@@ -258,12 +272,17 @@ export async function autoPlay(input: AutoPlayInput): Promise<AutoPlay> {
 
   // The snap.
   let snapT = input.snapT ?? null
+  let snapConfidence = 1
   if (snapT != null) steps.snap = 'hint'
   else {
-    const guess = findSnap(frames, { maxSeconds: search })
+    // In yards on the field first; in pixels where the field couldn't be read.
+    const guess =
+      findSnapOnField(frames, Hs, { maxSeconds: search }) ??
+      findSnap(frames, { maxSeconds: search })
     if (guess == null) throw new NeedsTap('snap', 'No clear snap in the first seconds.')
     snapT = guess.t
-    if (guess.confidence < 0.5) notes.push('The snap was a close call.')
+    snapConfidence = guess.confidence
+    if (guess.confidence < SURE_SNAP) notes.push('The snap was a close call: check it.')
   }
   let idx = frames.findIndex((f) => f.t >= snapT! - 0.06)
   if (idx < 0) idx = 0
@@ -391,7 +410,7 @@ export async function autoPlay(input: AutoPlayInput): Promise<AutoPlay> {
     })),
   )
   // A kickoff has no line of scrimmage, so it is only asked about when none was found.
-  if (ball == null) {
+  if (ball == null && !input.notKick) {
     const kickEarly = specialTeams(
       dets.map((d) => project(H0, footPoint(d))),
       null,
@@ -427,12 +446,17 @@ export async function autoPlay(input: AutoPlayInput): Promise<AutoPlay> {
   const found = trimmed.map(({ d, at }) => ({ d, at }))
   teams = trimmed.map((p) => p.team)
 
-  // A punt or field goal: an offensive player far behind the center.
-  const kick = specialTeams(
-    trimmed.filter((p) => ball.offenseTeam == null || p.team === ball.offenseTeam).map((p) => p.at),
-    spot,
-  )
-  if (kick) throw new SkipPlay(kick, { snapT, H0, spot, hashRule: rule })
+  // Two lines faced off at the ball, so this is a play from scrimmage. A punt or field goal also
+  // starts from scrimmage: a player far behind the center makes it worth a look, never a skip.
+  const kickGuess = input.notKick
+    ? null
+    : puntLook(
+        trimmed
+          .filter((p) => ball.offenseTeam == null || p.team === ball.offenseTeam)
+          .map((p) => p.at),
+        spot,
+      )
+  if (kickGuess) notes.push('This may be a punt or field goal: check it.')
 
   // Offense and defense: by colour when it settled it, else by side of the line.
   const offenseColor = ball.offenseTeam
@@ -501,5 +525,7 @@ export async function autoPlay(input: AutoPlayInput): Promise<AutoPlay> {
     steps,
     notes,
     hashRule: rule,
+    snapConfidence,
+    kickGuess,
   }
 }
