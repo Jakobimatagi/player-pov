@@ -33,7 +33,8 @@ import {
   type TeamColors,
 } from '../film/autoPlay'
 import { AutoChartCard } from './AutoChartCard'
-import { corrected, playerName } from './autoChartLabels'
+import { corrected, losYardLine, playerName } from './autoChartLabels'
+import { breakdownYardLine } from '../vision/yardAnchor'
 import { autoChart } from '../vision/autoChart'
 import { storedFromRun, type AutoStatus } from './useAutoCharting'
 import type { FormationTemplate } from '../diagram/templates'
@@ -87,6 +88,8 @@ type Step =
 
 /** The last calibration accepted per camera angle in this tab: the next clip starts from it. */
 const lastCalibration = new Map<string, Mat3>()
+/** Whether that field's yard lines were known (the coach's picks, the paint, the last play). */
+const lastKnown = new Map<string, boolean>()
 
 /** Players found in a frame, in field yards. */
 function playersInYards(H: Mat3, frame: FrameDetections | null): Point[] {
@@ -407,6 +410,7 @@ export function useClipTracking({
     if (media == null) return
     const next = { H, angle: media.angle }
     lastCalibration.set(media.angle, H)
+    lastKnown.set(media.angle, true)
     setProposal(null)
     setCalibration(next)
     setSnap(null)
@@ -474,6 +478,8 @@ export function useClipTracking({
       name: playName(clip),
       ...(formation ? { formation } : {}),
     })
+    const yard = losYardLine(labels, clip)
+    if (yard != null) play.source.ballSpot = { ...play.source.ballSpot, yardLine: yard }
     setWarnings(play.warnings)
     onTracked(play)
   }
@@ -577,6 +583,7 @@ export function useClipTracking({
     const angle = media?.angle ?? 'Wide'
     setHashRule(run.hashRule)
     lastCalibration.set(angle, H)
+    lastKnown.set(angle, run.yardFrom != null)
     setCalibration({ H, angle })
     setSnap(run.spot)
     setDirection(run.spot.direction)
@@ -629,6 +636,7 @@ export function useClipTracking({
         colors: colors ?? null,
         snapT,
         previousH: previous ?? null,
+        previousKnown: lastKnown.get(media.angle) ?? false,
         notKick: opts.notKick ?? false,
         onProgress: setAutoT,
       })
@@ -976,6 +984,7 @@ export function useClipTracking({
                 if (result && snap) finish(result, snap, next)
               }}
               names={playerName}
+              breakdownYard={breakdownYardLine(clip.yardLine, clip.side)}
             />
           ) : null}
           <div

@@ -41,6 +41,12 @@ export interface StoredAuto {
   kickGuess?: 'kickoff' | 'punt or field goal' | null
   /** A model's second look at the play, when one ran. Rows saved before it have none. */
   ai?: StoredAi
+  /**
+   * The line of scrimmage, 0 to 100 from the offense's own goal line, and how the film told
+   * the yard lines apart. With `from` null the number is a guess, right only up to 5-yard
+   * steps. Rows saved before it have none.
+   */
+  yard?: { line: number; from: 'goal line' | 'numbers' | 'last play' | null }
 }
 
 export interface StoredAi {

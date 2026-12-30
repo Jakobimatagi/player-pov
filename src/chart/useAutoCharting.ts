@@ -23,6 +23,7 @@ import { fieldConfig, type FieldConfig } from '../field/fieldConfig'
 import type { Mat3 } from '../vision/calibrate'
 import type { Detector } from '../vision/detector'
 import { encodeTracks } from '../vision/trackStore'
+import { yardLineOf } from '../vision/yardAnchor'
 import type { ChartClip } from './chartClips'
 import { findingsForStatus, packetForClip } from './playPackets'
 
@@ -59,6 +60,7 @@ export function storedFromRun(run: AutoPlay): StoredAuto {
     snapT: run.snapT,
     snapConfidence: run.snapConfidence,
     kickGuess: run.kickGuess,
+    yard: { line: yardLineOf(run.spot), from: run.yardFrom },
   }
 }
 
@@ -177,6 +179,7 @@ export function useAutoCharting({
     for (const c of todo) set(c.id, { state: 'queued' })
     let detector: Detector | null = null
     let previousH: Mat3 | null = null
+    let previousKnown = false
     // Hash marks: the game's pick, then what the film showed on the plays before.
     let field = cfg
     const queue = ai ? aiQueue({ signal: controller.signal, timeoutMs: ai.timeoutMs }) : null
@@ -213,9 +216,11 @@ export function useAutoCharting({
             colors,
             snapT: c.snapMs != null ? c.snapMs / 1000 : null,
             previousH,
+            previousKnown,
             onProgress: (t) => set(c.id, { state: 'running', t }),
           })
           previousH = run.H0
+          previousKnown = run.yardFrom != null
           field = fieldConfig(run.hashRule)
           const saved = storedFromRun(run)
           if (!demo && teamId) {

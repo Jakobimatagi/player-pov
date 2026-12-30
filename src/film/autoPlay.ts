@@ -11,7 +11,7 @@
  */
 
 import type { FieldConfig } from '../field/fieldConfig'
-import { autoCalibrateAnyRule } from '../vision/autoCalibrate'
+import { autoCalibrateAnyRule, fieldRows, paintBitmap, paintPixels } from '../vision/autoCalibrate'
 import { fieldConfig, type HashRule } from '../field/fieldConfig'
 import {
   isReferee,
@@ -29,10 +29,11 @@ import { autoChart, assignRoles, type AutoChart } from '../vision/autoChart'
 import { findSnapSpot } from '../vision/autoBall'
 import { findSnap } from '../vision/autoSnap'
 import { findSnapOnField } from '../vision/snapOnField'
-import { project, type Mat3, type Point } from '../vision/calibrate'
+import { invert, project, type Mat3, type Point } from '../vision/calibrate'
 import type { SampledFrame } from '../vision/decode'
 import { FieldFollower, refitField } from '../vision/fieldFollow'
-import { proposeCalibration } from '../vision/lineSnap'
+import { proposeCalibration, shiftCalibration } from '../vision/lineSnap'
+import { carryYards, readYards, type Sample } from '../vision/yardAnchor'
 import type { SnapSpot } from '../vision/seed'
 import {
   footPoint,
@@ -96,6 +97,8 @@ export interface AutoPlayInput {
   snapT?: number | null
   /** The last field fit for this camera (full-size pixels): tried before reading the paint. */
   previousH?: Mat3 | null
+  /** Whether that fit's yard lines were known (read from the paint or carried), not guessed. */
+  previousKnown?: boolean
   /** Seconds of the clip searched for the snap. Default 9 (some clips start well before it). */
   snapSearch?: number
   /** The coach says this is a normal play: never skip it as a kick. */
@@ -131,6 +134,12 @@ export interface AutoPlay {
    * Null for a normal play, or when the coach said it was one.
    */
   kickGuess: SpecialTeams | null
+  /**
+   * How the yard lines were told apart: the goal line, the painted numbers or the last play's
+   * field. Null when nothing said which yard line is which: the line of scrimmage's yard line
+   * is then a guess, right only up to 5-yard steps, and the coach sets it once.
+   */
+  yardFrom: 'goal line' | 'numbers' | 'last play' | null
 }
 
 /** Width the field is read at: enough for the paint, quick to scan. */
@@ -143,6 +152,27 @@ export const SNAP_SEARCH_SECONDS = 9
 export const SURE_SNAP = 0.5
 
 const RULE_NAME: Record<HashRule, string> = { NFHS: 'high school', NCAA: 'college', NFL: 'NFL' }
+
+/** Every yard line the fit can label (it calls them multiples of 5). */
+const LINES = Array.from({ length: 25 }, (_, i) => i * 5)
+
+/** Whether a field point is paint in a frame, through a field fit (-1 when out of view). */
+export function paintSample(img: ImageData, H: Mat3): Sample | null {
+  const rows = fieldRows(img)
+  if (!rows) return null
+  const { width, height } = img
+  const mask = paintBitmap(paintPixels(img, rows.top, rows.bottom), width, height)
+  const Hi = invert(H)
+  if (!Hi) return null
+  return (x, y) => {
+    const w = Hi[6] * x + Hi[7] * y + Hi[8]
+    if (w <= 0) return -1
+    const px = Math.floor((Hi[0] * x + Hi[1] * y + Hi[2]) / w)
+    const py = Math.floor((Hi[3] * x + Hi[4] * y + Hi[5]) / w)
+    if (px < 0 || px >= width || py < rows.top || py > rows.bottom || py >= height) return -1
+    return mask[py * width + px] ? 1 : 0
+  }
+}
 
 const colorDist = (a: Rgb, b: Rgb) => (a.r - b.r) ** 2 + (a.g - b.g) ** 2 + (a.b - b.b) ** 2
 
@@ -293,7 +323,7 @@ export async function autoPlay(input: AutoPlayInput): Promise<AutoPlay> {
       snapT,
       hashRule: rule,
     })
-  const H0 = Hs[idx]!
+  let H0 = Hs[idx]!
   const snapFrame = frames[idx]!
 
   // The snap frame at full size, when the clip can be read again: a closer look at the line
@@ -317,6 +347,43 @@ export async function autoPlay(input: AutoPlayInput): Promise<AutoPlay> {
     } catch {
       full = null
     }
+  }
+
+  // Which yard line is which: the fit is right only up to 5-yard steps. The goal line and the
+  // painted numbers say, on the snap frame at full size; else the last play's field, when the
+  // camera hasn't moved.
+  let yardFrom: AutoPlay['yardFrom'] = null
+  let yardShift: number | null = null
+  const sample = full ? paintSample(full.img, H0) : null
+  const read = sample ? readYards(sample, LINES, fieldConfig(rule).hashY) : null
+  if (read) {
+    yardShift = read.shift
+    yardFrom = read.from
+    notes.push(`The yard line comes from ${read.detail}.`)
+  } else if (input.previousH && input.previousKnown) {
+    const w = full?.img.width ?? 1920
+    const h = full?.img.height ?? 1080
+    const grid: Point[] = []
+    for (let gx = 0.1; gx < 1; gx += 0.2)
+      for (let gy = 0.5; gy < 1; gy += 0.15) grid.push({ x: w * gx, y: h * gy })
+    const carried = carryYards(
+      (p) => project(H0, p),
+      (p) => project(input.previousH!, p),
+      grid,
+    )
+    if (carried != null) {
+      yardShift = carried
+      yardFrom = 'last play'
+      notes.push('The yard line carries over from the last play, with the camera where it was.')
+    }
+  }
+  if (yardShift == null) {
+    notes.push(
+      "Which yard line this is couldn't be read from the film: set the line of scrimmage once.",
+    )
+  } else if (yardShift !== 0) {
+    H0 = shiftCalibration(H0, yardShift)
+    for (let i = 0; i < Hs.length; i++) if (Hs[i]) Hs[i] = shiftCalibration(Hs[i]!, yardShift)
   }
 
   type Det = FrameDetections['detections'][number]
@@ -527,5 +594,6 @@ export async function autoPlay(input: AutoPlayInput): Promise<AutoPlay> {
     hashRule: rule,
     snapConfidence,
     kickGuess,
+    yardFrom,
   }
 }
