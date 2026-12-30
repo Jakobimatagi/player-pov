@@ -157,7 +157,7 @@ describe('snap on the field', () => {
       [...line.map((p) => ({ x: p.x - 0.5, y: p.y })), ...wide],
       0.1,
     )
-    expect(fired).toBeCloseTo(8 / 10, 5)
+    expect(fired).toBeCloseTo(12 / 14, 5)
   })
 
   it('reads a share curve', () => {

@@ -30,7 +30,7 @@ export interface SnapOnFieldOptions {
   maxSpeed?: number
   /** Detections scoring below this are ignored. Default 0.3. */
   minScore?: number
-  /** How much a player in the line band counts against one elsewhere. Default 2. */
+  /** How much a player in the line band counts against one elsewhere. Default 3. */
   lineWeight?: number
   /** Seconds of quiet compared before a candidate snap. Default 1. */
   before?: number
@@ -70,7 +70,7 @@ export function fieldMotionShare(
 ): number | null {
   const moveSpeed = opts.moveSpeed ?? 1.5
   const maxStep = (opts.maxSpeed ?? 15) * dt
-  const lineWeight = opts.lineWeight ?? 2
+  const lineWeight = opts.lineWeight ?? 3
   if (!(dt > 0) || a.length < 4 || b.length < 4) return null
   const line = lineBand(a)
   const nearest = (p: Point, from: readonly Point[]) => {
@@ -148,8 +148,8 @@ export function snapFromMotion(
   let i = pick.i
   while (
     i > 0 &&
-    motion[i - 1]!.share > quiet + 0.1 &&
-    motion[pick.i]!.t - motion[i - 1]!.t <= 0.25
+    motion[i - 1]!.share > quiet + 0.05 &&
+    motion[pick.i]!.t - motion[i - 1]!.t <= 0.3
   )
     i--
   const clear = Math.max(0, Math.min(1, pick.step / clearStep))
