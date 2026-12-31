@@ -34,6 +34,8 @@ import type { SampledFrame } from '../vision/decode'
 import { FieldFollower, refitField } from '../vision/fieldFollow'
 import { proposeCalibration, shiftCalibration } from '../vision/lineSnap'
 import { carryYards, readYards, type Sample } from '../vision/yardAnchor'
+import { defenseRoles } from '../vision/defenseRoles'
+import { untangle } from '../vision/untangle'
 import type { SnapSpot } from '../vision/seed'
 import {
   footPoint,
@@ -64,14 +66,24 @@ export class NeedsTap extends Error {
 }
 
 /** A kickoff, punt or field goal: not charted. */
+/** Why a play was left uncharted: special teams (for now), or no play at all. */
+export type SkipKind = SpecialTeams | 'special teams' | 'no play'
+
+const SKIP_MESSAGE: Record<SkipKind, string> = {
+  kickoff: "Looks like a kickoff. Special teams aren't charted yet.",
+  'punt or field goal': "Looks like a punt or field goal. Special teams aren't charted yet.",
+  'special teams': "Your breakdown says special teams. Those aren't charted yet.",
+  'no play': 'No play here: it looks like the coin toss or a break in play.',
+}
+
 export class SkipPlay extends Error {
   override name = 'SkipPlay'
   constructor(
-    readonly kind: SpecialTeams,
+    readonly kind: SkipKind,
     /** What was found before the skip, so a second look can check it. */
     readonly partial: { snapT?: number; H0?: Mat3; spot?: SnapSpot; hashRule?: HashRule } = {},
   ) {
-    super(`Looks like a ${kind}; special teams plays aren't charted.`)
+    super(SKIP_MESSAGE[kind])
   }
 }
 
@@ -203,20 +215,16 @@ export function positionsFor(
     const r = roles.get(a.id)
     if (r === 'QB' || r === 'RB' || r === 'TE' || r === 'WR') out.set(a.id, r)
   }
-  for (const p of players.filter((q) => q.team === 'defense')) {
-    const { dx, dy } = rel(p.at)
-    const pos: Position =
-      dx < 2.2 && Math.abs(dy) < 6
-        ? 'DT'
-        : dx < 2.2
-          ? 'DE'
-          : dx < 7.5 && Math.abs(dy) < 9
-            ? 'LB'
-            : dx >= 9
-              ? 'S'
-              : 'CB'
-    out.set(p.id, pos)
-  }
+  // The box: the line and tight ends; the tackles bound the defensive tackles.
+  const inside = offense
+    .filter((a) => roles.get(a.id) === 'OL' || roles.get(a.id) === 'TE')
+    .map((a) => a.dy)
+  const tackles =
+    line.length >= 2 ? { left: line[0]!.dy, right: line[line.length - 1]!.dy } : undefined
+  const defense = players
+    .filter((q) => q.team === 'defense')
+    .map((p) => ({ id: p.id, ...rel(p.at) }))
+  for (const [id, r] of defenseRoles(defense, inside, tackles)) out.set(id, r.position)
   return out
 }
 
@@ -456,6 +464,9 @@ export async function autoPlay(input: AutoPlayInput): Promise<AutoPlay> {
   }
   full?.frame.close()
 
+  // The coin toss, a timeout, a dead ball: too few on the field for two teams to line up.
+  if (dets.length < 10 && !input.notKick)
+    throw new SkipPlay('no play', { snapT, H0, hashRule: rule })
   if (dets.length < 10) {
     throw new NeedsTap('players', `Only ${dets.length} players were found at the snap.`, {
       snapT,
@@ -483,6 +494,8 @@ export async function autoPlay(input: AutoPlayInput): Promise<AutoPlay> {
       null,
     )
     if (kickEarly) throw new SkipPlay(kickEarly, { snapT, H0, hashRule: rule })
+    // No line and no clear start of a play: players milling about, not a snap.
+    if (snapConfidence < SURE_SNAP) throw new SkipPlay('no play', { snapT, H0, hashRule: rule })
   }
   if (ball == null)
     throw new NeedsTap('ball', 'The line of scrimmage could not be found.', {
@@ -523,7 +536,8 @@ export async function autoPlay(input: AutoPlayInput): Promise<AutoPlay> {
           .map((p) => p.at),
         spot,
       )
-  if (kickGuess) notes.push('This may be a punt or field goal: check it.')
+  // Special teams wait for a later version: skipped, with "This is a normal play" to chart it.
+  if (kickGuess) throw new SkipPlay(kickGuess, { snapT, H0, spot, hashRule: rule })
 
   // Offense and defense: by colour when it settled it, else by side of the line.
   const offenseColor = ball.offenseTeam
@@ -577,7 +591,14 @@ export async function autoPlay(input: AutoPlayInput): Promise<AutoPlay> {
     snapT: snapFrame.t,
     modes: LINEMEN_ON_TEMPLATE,
   })
-  const chart = autoChart(tracks, spot)
+  // Two receivers who crossed can come out of the tracker swapped: the chart reads the untangled
+  // paths. The raw tracks are kept as they are.
+  const untangled = untangle(tracks)
+  if (untangled.swaps.length)
+    notes.push(
+      `${untangled.swaps.length} crossing${untangled.swaps.length === 1 ? '' : 's'} where two players' dots had swapped, fixed for the chart.`,
+    )
+  const chart = autoChart(untangled.tracks, spot)
   if (chart == null) notes.push('Too few offensive players were tracked to name the formation.')
 
   return {

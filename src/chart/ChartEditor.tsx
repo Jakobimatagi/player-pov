@@ -23,6 +23,17 @@ import { ALL_LAYERS, type ChartLayers } from '../editor/chartLayers'
 import { LayerFilters } from './LayerFilters'
 import { ChartPlayback } from './ChartPlayback'
 import { playName, type ChartClip } from './chartClips'
+import { DiagramScene } from '../diagram/DiagramScene'
+import { browserStore } from '../diagram/script'
+import { stashImport } from '../diagram/cleanImport'
+import type { Diagram } from '../diagram/types'
+import { useScenePalette } from '../theme/useScenePalette'
+
+/** Open a Clean diagram in the play drawing page, in a new tab, as a new play to redraw. */
+function openInEditor(diagram: Diagram, name: string) {
+  const key = stashImport(name, diagram, browserStore())
+  if (key) window.open(`/diagram?import=${key}`, '_blank', 'noopener')
+}
 import { startChart } from './chartStart'
 
 type Drag = { kind: 'align'; ref: PlayerRef } | { kind: 'leg'; ref: LegRef }
@@ -91,6 +102,11 @@ export function ChartEditor({
   const [trackedUnsaved, setTrackedUnsaved] = useState(false)
   // What is drawn, to check one layer at a time. Never changes the chart itself.
   const [layers, setLayers] = useState<ChartLayers>(ALL_LAYERS)
+  // Raw: the tracked play as tracked. Clean: redrawn as a play diagram, when there is one.
+  const [view, setView] = useState<'raw' | 'clean'>('clean')
+  const palette = useScenePalette()
+  const clean = tracked?.clean ?? null
+  const showClean = view === 'clean' && clean != null
   // Seconds after the snap while the charted play runs; null when it is still.
   const [playT, setPlayT] = useState<number | null>(null)
 
@@ -396,39 +412,86 @@ export function ChartEditor({
           : 'Drag a player to their alignment at the snap, or drag a route point.'}
       </p>
 
-      <WeakPointNav
-        state={state}
-        {...(clipTime != null ? { clipTime } : {})}
-        onJump={(point) => {
-          dispatch({ type: 'select', target: point.ref })
-          if (point.t != null) onSeek?.(point.t)
-        }}
-      />
+      {clean ? (
+        <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Chart view">
+          <div className="inline-flex rounded-lg border p-0.5">
+            {(['clean', 'raw'] as const).map((v) => (
+              <button
+                key={v}
+                type="button"
+                aria-pressed={view === v}
+                className={`rounded-md px-3 py-1 text-xs ${view === v ? 'bg-primary/10 font-medium' : 'hover:bg-muted'}`}
+                onClick={() => setView(v)}
+              >
+                {v === 'clean' ? 'Clean' : 'Raw'}
+              </button>
+            ))}
+          </div>
+          {showClean ? (
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => openInEditor(clean, state.name || playName(clip))}
+            >
+              <Route /> Redraw in the play editor
+            </Button>
+          ) : null}
+        </div>
+      ) : null}
 
-      <LayerFilters layers={layers} onChange={setLayers} />
-      <ChartPlayback
-        state={state}
-        layout={layout}
-        snapSeconds={clip.snapMs != null ? clip.snapMs / 1000 : null}
-        onSeek={onSeek}
-        onTime={setPlayT}
-      />
+      {showClean ? (
+        <>
+          <p className="text-xs text-muted-foreground">
+            Clean: everyone where they lined up, the routes on a pass or the blocks and the ball
+            carrier on a run, as straight legs. Raw shows every tracked step.
+          </p>
+          <div ref={box} className="min-w-0 overflow-hidden rounded-xl border">
+            <DiagramScene
+              diagram={clean}
+              width={width}
+              height={Math.min(560, Math.round(width * 1.25))}
+              interactive={false}
+              palette={palette}
+            />
+          </div>
+        </>
+      ) : (
+        <>
+          <WeakPointNav
+            state={state}
+            {...(clipTime != null ? { clipTime } : {})}
+            onJump={(point) => {
+              dispatch({ type: 'select', target: point.ref })
+              if (point.t != null) onSeek?.(point.t)
+            }}
+          />
 
-      <div ref={box} className="min-w-0 overflow-hidden rounded-xl border">
-        <EditorCanvas
-          layers={layers}
-          playT={playT}
-          state={state}
-          width={width}
-          height={height}
-          rotate={0}
-          behind={12}
-          ahead={28}
-          onHit={onHit}
-          onDrag={onDrag}
-          onDragEnd={onDragEnd}
-        />
-      </div>
+          <LayerFilters layers={layers} onChange={setLayers} />
+          <ChartPlayback
+            state={state}
+            layout={layout}
+            snapSeconds={clip.snapMs != null ? clip.snapMs / 1000 : null}
+            onSeek={onSeek}
+            onTime={setPlayT}
+          />
+
+          <div ref={box} className="min-w-0 overflow-hidden rounded-xl border">
+            <EditorCanvas
+              layers={layers}
+              playT={playT}
+              state={state}
+              width={width}
+              height={height}
+              rotate={0}
+              behind={12}
+              ahead={28}
+              onHit={onHit}
+              onDrag={onDrag}
+              onDragEnd={onDragEnd}
+            />
+          </div>
+        </>
+      )}
 
       {state.issues.length > 0 ? (
         <ul className="grid list-disc gap-1 pl-5 text-sm text-destructive">

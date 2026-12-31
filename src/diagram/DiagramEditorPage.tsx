@@ -37,6 +37,7 @@ import {
   goTo,
   positionLabel,
   putDiagram,
+  newPlay,
   newScript,
   removeAt,
   renameCurrent,
@@ -70,6 +71,7 @@ import { canEditSide } from '../auth/sides'
 import { useBook, type BookState } from './useBook'
 import { useScenePalette } from '../theme/useScenePalette'
 import { diagramDraft, stashDraft } from './draftPreview'
+import { takeImport } from './cleanImport'
 import type { SaveStatus } from './saver'
 import { useRemoteSave } from './useRemoteSave'
 import { useDrawTargets, type DrawTargets } from './useDrawTargets'
@@ -133,6 +135,8 @@ export function DiagramEditorPage() {
   const [params] = useSearchParams()
   const playbookId = params.get('playbook')
   const roster = params.get('roster')
+  // A charted play's Clean diagram, handed over from the chart page.
+  const importKey = params.get('import')
   const snap = useSyncExternalStore(subscribeAuth, getAuthSnap, getAuthSnap)
   // The base alignment and any saved script must be known before the first play is laid out.
   const lookup = useBook(playbookId, roster)
@@ -173,6 +177,7 @@ export function DiagramEditorPage() {
           roster={roster}
           lookup={lookup}
           demo={demo}
+          importKey={importKey}
         />
       )}
     </CoachLayout>
@@ -184,11 +189,13 @@ function DiagramEditor({
   roster,
   lookup,
   demo,
+  importKey = null,
 }: {
   playbookId: string | null
   roster: string | null
   lookup: BookState
   demo: boolean
+  importKey?: string | null
 }) {
   const { book, remote, synced } = lookup
   const palette = useScenePalette()
@@ -202,12 +209,22 @@ function DiagramEditor({
   // Where the first script comes from: the database, else a draft left on this device
   // (which gets pushed up), else the base alignment.
   const [start] = useState(() => {
-    if (remote != null)
-      return { script: remote.script, loaded: { version: remote.version, script: remote.script } }
-    const local = savedScript(key, browserStore())
-    if (local != null) return { script: local, loaded: { version: null, script: null } }
-    const fresh = newScript(playbookId == null ? undefined : base)
-    return { script: fresh, loaded: { version: null, script: fresh } }
+    const first = (() => {
+      if (remote != null)
+        return { script: remote.script, loaded: { version: remote.version, script: remote.script } }
+      const local = savedScript(key, browserStore())
+      if (local != null) return { script: local, loaded: { version: null, script: null } }
+      const fresh = newScript(playbookId == null ? undefined : base)
+      return { script: fresh, loaded: { version: null, script: fresh } }
+    })()
+    // A charted play handed over from the chart page goes in as a new play, opened.
+    const handed = importKey ? takeImport(importKey, browserStore()) : null
+    if (!handed) return first
+    const added = appendScript(first.script, {
+      plays: [newPlay('play-1', handed.name, handed.diagram)],
+      index: 0,
+    })
+    return { script: added, loaded: first.loaded }
   })
   // `saved` is the script as last arranged; the open play's live diagram is layered on top.
   const [saved, setSaved] = useState<DiagramScript>(start.script)

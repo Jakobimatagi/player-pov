@@ -16,10 +16,10 @@ describe('chart layers', () => {
   it('puts each player in a layer, whichever side the play is for', () => {
     expect(layerOf(p('ours', 'LG'), 'offense')).toBe('offenseLine')
     expect(layerOf(p('ours', 'WR'), 'offense')).toBe('routes')
-    expect(layerOf(p('theirs', 'DT'), 'offense')).toBe('defenseLine')
-    expect(layerOf(p('theirs', 'CB'), 'offense')).toBe('restOfDefense')
+    expect(layerOf(p('theirs', 'DT'), 'offense')).toBe('front')
+    expect(layerOf(p('theirs', 'CB'), 'offense')).toBe('secondary')
     // A defense play: ours are the defense.
-    expect(layerOf(p('ours', 'DE'), 'defense')).toBe('defenseLine')
+    expect(layerOf(p('ours', 'DE'), 'defense')).toBe('front')
     expect(layerOf(p('theirs', 'RB'), 'defense')).toBe('routes')
   })
 

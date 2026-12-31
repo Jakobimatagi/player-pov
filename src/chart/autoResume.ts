@@ -10,6 +10,8 @@ type Store = Pick<Storage, 'getItem' | 'setItem'>
 export interface AutoOutcome {
   state: 'needs' | 'skipped'
   message: string
+  /** For a skip: special teams, or no play at all (the coin toss, a break). */
+  kind?: string
 }
 
 const key = (gameId: string) => `scheme-hq:auto-outcomes:${gameId}`

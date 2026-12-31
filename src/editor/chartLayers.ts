@@ -1,6 +1,6 @@
 /**
  * Which layers of a charted play are drawn, so a coach can check one at a time: the receivers'
- * and backs' routes, each line, and the rest of the defense. Hiding a layer hides its movement
+ * and backs' routes, the offensive line, the defense's front 7 and its secondary. Hiding a layer hides its movement
  * only: its players stay drawn where they lined up at the snap. Display only; the saved chart
  * never changes. Pure.
  */
@@ -8,13 +8,13 @@ import type { Position } from '../play/types'
 import type { PlaySide } from '../play/sourceTypes'
 import type { ChartPlayer } from './state'
 
-export type ChartLayer = 'routes' | 'offenseLine' | 'defenseLine' | 'restOfDefense'
+export type ChartLayer = 'routes' | 'offenseLine' | 'front' | 'secondary'
 
 export interface ChartLayers {
   routes: boolean
   offenseLine: boolean
-  defenseLine: boolean
-  restOfDefense: boolean
+  front: boolean
+  secondary: boolean
   /** Check marks on tracked points: for every player, or only the selected one. */
   checks: 'all' | 'selected'
 }
@@ -22,40 +22,41 @@ export interface ChartLayers {
 export const ALL_LAYERS: ChartLayers = {
   routes: true,
   offenseLine: true,
-  defenseLine: true,
-  restOfDefense: true,
+  front: true,
+  secondary: true,
   checks: 'selected',
 }
 
 export const ONLY_ROUTES: Omit<ChartLayers, 'checks'> = {
   routes: true,
   offenseLine: false,
-  defenseLine: false,
-  restOfDefense: false,
+  front: false,
+  secondary: false,
 }
 
 export const ONLY_DEFENSE: Omit<ChartLayers, 'checks'> = {
   routes: false,
   offenseLine: false,
-  defenseLine: true,
-  restOfDefense: true,
+  front: true,
+  secondary: true,
 }
 
 export const LAYER_LABEL: Record<ChartLayer, string> = {
   routes: 'Routes',
   offenseLine: 'Offensive line',
-  defenseLine: 'Defensive line',
-  restOfDefense: 'Rest of defense',
+  front: 'Front 7',
+  secondary: 'Secondary',
 }
 
 const OFFENSE_LINE = new Set<Position>(['LT', 'LG', 'C', 'RG', 'RT'])
-const DEFENSE_LINE = new Set<Position>(['DT', 'DE', 'NT'])
+/** The front 7: the line and the linebackers. */
+const FRONT = new Set<Position>(['DT', 'DE', 'NT', 'LB'])
 
 /** The layer a player's movement belongs to. `ourSide` is the side of the play being charted. */
 export function layerOf(p: Pick<ChartPlayer, 'ref' | 'position'>, ourSide: PlaySide): ChartLayer {
   const offense = (p.ref.side === 'ours') === (ourSide === 'offense')
   if (offense) return OFFENSE_LINE.has(p.position) ? 'offenseLine' : 'routes'
-  return DEFENSE_LINE.has(p.position) ? 'defenseLine' : 'restOfDefense'
+  return FRONT.has(p.position) ? 'front' : 'secondary'
 }
 
 /** Whether a player's movement is drawn. */

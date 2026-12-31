@@ -6,6 +6,7 @@
 import { PLAY_TYPES, ROUTE_LABELS, type AutoChart } from '../vision/autoChart'
 import type { StoredAuto } from '../data/clipTracks'
 import { corrected, withCorrection } from './autoChartLabels'
+import { isRun } from './cleanDiagram'
 import type { AutoStep } from '../film/autoPlay'
 
 const SELECT =
@@ -145,6 +146,12 @@ export function AutoChartCard({
           />
         </label>
         <span className="text-xs text-muted-foreground">Personnel {chart.personnel}</span>
+        <span className="text-xs font-medium" data-testid="run-or-pass">
+          {isRun(playType) ? 'Run' : 'Pass'}
+          {corrected(auto, 'playType') == null && chart.playTypeConfidence < 0.3 ? (
+            <span className="font-normal text-muted-foreground"> (a close call: check it)</span>
+          ) : null}
+        </span>
         <label className="grid gap-1 text-xs">
           <span className="text-muted-foreground">Play type</span>
           <select

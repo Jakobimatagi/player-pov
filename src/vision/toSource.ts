@@ -17,6 +17,7 @@
  * Field yards in, ball-relative yards out: dx downfield from the line of scrimmage, dy toward
  * the offense's left, whichever way the offense was moving in the clip.
  */
+import type { Diagram } from '../diagram/types'
 
 import type { TrackConfidence, WaypointConfidence } from '../editor/confidence'
 import { MAX_LEGS, type SideKey } from '../editor/state'
@@ -76,6 +77,11 @@ export interface TrackedPlay {
   confidence: TrackConfidence
   /** Things the coach should know that don't stop the play compiling. */
   warnings: string[]
+  /**
+   * The play redrawn as a play diagram (the Clean view), when the film named its formation
+   * and play type. The source above stays the raw track.
+   */
+  clean?: Diagram
 }
 
 /** A track point in ball-relative yards, play time from the snap. */

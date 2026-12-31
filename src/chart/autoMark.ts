@@ -4,7 +4,8 @@ import { SURE_SNAP } from '../film/autoPlay'
 import type { AutoOutcome } from './autoResume'
 import type { AutoStatus } from './useAutoCharting'
 
-export type AutoMark = 'busy' | 'charted' | 'check' | 'unsaved' | 'needs' | 'kick' | 'failed'
+export type AutoMark =
+  'busy' | 'charted' | 'check' | 'unsaved' | 'needs' | 'kick' | 'noplay' | 'failed'
 
 const chartedMark = (chart: SavedChart): AutoMark =>
   (chart.snapConfidence != null && chart.snapConfidence < SURE_SNAP) || chart.kickGuess
@@ -26,10 +27,13 @@ export function autoMark(
     })
   }
   if (status?.state === 'needs') return 'needs'
-  if (status?.state === 'skipped') return 'kick'
+  if (status?.state === 'skipped') return status.kind === 'no play' ? 'noplay' : 'kick'
   if (saved) return chartedMark(saved)
   if (status?.state === 'failed') return 'failed'
   if (status?.state === 'queued') return 'busy'
-  if (outcome) return outcome.state === 'needs' ? 'needs' : 'kick'
+  if (outcome) {
+    if (outcome.state === 'needs') return 'needs'
+    return outcome.kind === 'no play' ? 'noplay' : 'kick'
+  }
   return null
 }
