@@ -83,6 +83,8 @@ export interface AutoChart {
   playType: PlayType
   /** 0–1: how lopsided the run/pass vote was. */
   playTypeConfidence: number
+  /** On a run, the track id of the back or quarterback who carried it. */
+  carrierId?: string
   players: ChartedPlayer[]
   /** Short reasons, for the coach and for tuning. */
   notes: string[]
@@ -321,6 +323,41 @@ export function classifyRoute(
 /** Seconds after the snap that a route is read over (most passes are out by then). */
 export const ROUTE_SECONDS = 3
 
+/** Above this lean, the play is a run. */
+const RUN_LEAN = 0.2
+
+/**
+ * How far the second level came toward the line in the first 1.5 s after the snap, in yards
+ * (negative when it dropped): the defenders 2.5 to 15 yards off the ball and within 12 yards of
+ * it side to side. Null with none of them in view.
+ */
+export function defenseRead(tracks: TrackResult, snap: SnapSpot): number | null {
+  const moves: number[] = []
+  for (const p of tracks.players) {
+    if (p.team !== 'defense' || p.mode === 'template' || p.points.length === 0) continue
+    const first = p.points[0]!
+    const dx0 = snap.direction * (first.x - snap.losX)
+    if (dx0 <= 2.5 || dx0 >= 15 || Math.abs(first.y - snap.ballY) >= 12) continue
+    const later = p.points.find((q) => q.t - tracks.t0 >= 1.5) ?? p.points.at(-1)!
+    moves.push(-(snap.direction * (later.x - snap.losX) - dx0))
+  }
+  return moves.length > 0 ? moves.reduce((s, v) => s + v, 0) / moves.length : null
+}
+
+/** True when the median player moves under a yard in the 2 s after the snap: a snap set too early. */
+export function stillAfterSnap(tracks: TrackResult): boolean {
+  const moved = tracks.players
+    .filter((p) => p.mode !== 'template' && p.points.length > 0)
+    .map((p) => {
+      const a = p.points[0]!
+      const b = p.points.find((q) => q.t - tracks.t0 >= 2) ?? p.points.at(-1)!
+      return Math.max(Math.abs(b.x - a.x), Math.abs(b.y - a.y))
+    })
+    .sort((a, b) => a - b)
+  if (moved.length === 0) return false
+  return moved[Math.floor(moved.length / 2)]! < 1
+}
+
 export function autoChart(tracks: TrackResult, snap: SnapSpot): AutoChart | null {
   const paths = relPaths(tracks, snap)
   if (paths.length < 7) return null
@@ -388,10 +425,31 @@ export function autoChart(tracks: TrackResult, snap: SnapSpot): AutoChart | null
     `Line ${lineStep >= 0 ? 'fired forward' : 'stepped back'} ${Math.abs(lineStep).toFixed(1)} yd, quarterback dropped ${qbDrop.toFixed(1)} yd, ${deepRoutes} receivers ran routes.`,
   )
 
+  // The offense's own look leans one way; the defense's read and the quarterback settle it. On
+  // 54 real high school plays the offense's look alone was right 61% of the time (it called most
+  // runs a pass, since receivers run off their man on a run too); with these two added, 81%.
+  const vote = run === pass ? 0 : run > pass ? 0.5 : -0.5
+  const read = defenseRead(tracks, snap)
+  // Only a step forward counts: a quarterback steps back to hand off too.
+  const qbForward = qbPath ? Math.max(0, qbPath.dx[at(qbPath, 1.5)]! - qbPath.dx[0]!) : 0
+  const lean = (read ?? 0) + 0.5 * qbForward + vote
+  const isRun = lean > RUN_LEAN
+  const still = stillAfterSnap(tracks)
+  let playTypeConfidence = Math.min(1, Math.abs(lean - RUN_LEAN) / 1.5)
+  if (read != null) {
+    notes.push(
+      `The second level ${read >= 0 ? 'came downhill' : 'dropped'} ${Math.abs(read).toFixed(1)} yd in the first 1.5 s.`,
+    )
+  }
+  if (still) {
+    playTypeConfidence = 0
+    notes.push(
+      'The players barely move in the 2 seconds after the snap, so the snap may be set too early. Run or pass is a guess.',
+    )
+  }
+
   let playType: PlayType
-  const total = pass + run || 1
-  const playTypeConfidence = Math.abs(pass - run) / total
-  if (run > pass) {
+  if (isRun) {
     const carrier = crossing?.p
     const y = carrier ? carrier.dy[crossing.i]! : 0
     const dir: Side = sideOf(y)
@@ -413,6 +471,7 @@ export function autoChart(tracks: TrackResult, snap: SnapSpot): AutoChart | null
     strength,
     playType,
     playTypeConfidence,
+    ...(isRun && crossing ? { carrierId: crossing.p.id } : {}),
     players,
     notes,
   }

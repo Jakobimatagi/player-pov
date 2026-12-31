@@ -144,7 +144,7 @@ export function parseScript(value: unknown): DiagramScript | null {
   return { ...script, index: clamp(script.index, 0, script.plays.length - 1) }
 }
 
-type Store = Pick<Storage, 'getItem' | 'setItem'>
+export type Store = Pick<Storage, 'getItem' | 'setItem'>
 
 /** The saved script, or a fresh one when nothing is saved or it is unreadable. */
 export function loadScript(key: string, store: Store | null): DiagramScript {

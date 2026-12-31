@@ -34,6 +34,8 @@ import {
 } from '../film/autoPlay'
 import { AutoChartCard } from './AutoChartCard'
 import { corrected, losYardLine, playerName } from './autoChartLabels'
+import { cleanDiagram } from './cleanDiagram'
+import type { AutoChart } from '../vision/autoChart'
 import { breakdownYardLine } from '../vision/yardAnchor'
 import { autoChart } from '../vision/autoChart'
 import { storedFromRun, type AutoStatus } from './useAutoCharting'
@@ -490,6 +492,10 @@ export function useClipTracking({
     })
     const yard = losYardLine(labels, clip)
     if (yard != null) play.source.ballSpot = { ...play.source.ballSpot, yardLine: yard }
+    if (labels?.chart) {
+      const type = (corrected(labels, 'playType') ?? labels.chart.playType) as AutoChart['playType']
+      play.clean = cleanDiagram(tracked, spot, labels.chart, type)
+    }
     setWarnings(play.warnings)
     onTracked(play)
   }

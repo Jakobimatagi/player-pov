@@ -227,7 +227,11 @@ export function ChartPage() {
         const chart = { snapConfidence: s.run.snapConfidence, kickGuess: s.run.kickGuess }
         setSavedCharts((m) => new Map(m ?? []).set(c.id, chart))
       } else if (s.state === 'needs' || s.state === 'skipped') {
-        const outcome: AutoOutcome = { state: s.state, message: s.message }
+        const outcome: AutoOutcome = {
+          state: s.state,
+          message: s.message,
+          ...(s.state === 'skipped' ? { kind: s.kind } : {}),
+        }
         rememberOutcome(storage, gameId, c.id, outcome)
         setOutcomes((m) => new Map(m).set(c.id, outcome))
       }
@@ -268,7 +272,7 @@ export function ChartPage() {
     [...marks.values()].filter((m) => want.includes(m)).length
   const autoDone = countMarks('charted', 'check', 'unsaved')
   const autoNeeds = countMarks('needs')
-  const autoSkipped = countMarks('kick')
+  const autoSkipped = countMarks('kick', 'noplay')
   // Charted, but with a close call on the snap or a kick look: worth a quick look.
   const autoCheck = countMarks('check')
   const autoUnsaved = countMarks('unsaved')
@@ -475,7 +479,7 @@ export function ChartPage() {
                   {autoDone + autoNeeds + autoSkipped > 0 || autoRun.running ? (
                     <p className="text-xs text-muted-foreground tabular-nums" role="status">
                       {autoDone} charted with no taps · {autoNeeds} need a tap
-                      {autoSkipped ? ` · ${autoSkipped} special teams skipped` : ''}
+                      {autoSkipped ? ` · ${autoSkipped} skipped (special teams or no play)` : ''}
                       {autoCheck ? ` · ${autoCheck} to check` : ''}
                       {autoRun.running ? '. Keep this page open while it charts.' : ''}
                     </p>
@@ -803,7 +807,8 @@ function AutoBadge({ mark }: { mark: AutoMark | undefined }) {
   if (mark == null) return null
   if (mark === 'busy')
     return <Loader2 className="size-4 animate-spin text-muted-foreground" aria-label="Charting" />
-  if (mark === 'kick') return <span className="text-xs text-muted-foreground">Kick</span>
+  if (mark === 'kick') return <span className="text-xs text-muted-foreground">Special teams</span>
+  if (mark === 'noplay') return <span className="text-xs text-muted-foreground">No play</span>
   if (mark === 'charted')
     return <Sparkles className="size-4 text-primary" aria-label="Charted for you, check it" />
   const label = {

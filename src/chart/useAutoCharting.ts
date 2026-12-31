@@ -207,6 +207,18 @@ export function useAutoCharting({
       for (const c of todo) {
         if (controller.signal.aborted) break
         const file = fileFor(c)!
+        // Special teams in the coach's own breakdown: skipped before any work (a later version
+        // charts them). "This is a normal play" on the play still charts it.
+        if (c.side === 'special' || c.side === 'kick') {
+          const skip = new SkipPlay('special teams')
+          afterRun(c, file, {
+            state: 'skipped',
+            message: skip.message,
+            kind: skip.kind,
+            partial: {},
+          })
+          continue
+        }
         set(c.id, { state: 'running', t: 0 })
         try {
           const blob = await file.open()
