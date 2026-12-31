@@ -18,6 +18,8 @@ const PAGE_NAMES: ReadonlyArray<readonly [pattern: string, name: string]> = [
   ['/team/depth', 'Depth chart'],
   ['/team/activity', 'Activity'],
   ['/team/billing', 'Billing'],
+  ['/team/agents', 'Agents'],
+  ['/oauth/consent', 'Connect an agent'],
   ['/playbook', 'Playbook'],
   ['/film', 'Game film'],
   ['/chart', 'Chart from film'],

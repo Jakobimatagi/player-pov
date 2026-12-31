@@ -430,3 +430,8 @@ enabled = true
 # Stripe calls the webhook with a signature, not a user token (issue #63).
 [functions.stripe-webhook]
 verify_jwt = false
+
+# The agent connector checks the caller itself, because it has to answer a request with no
+# token: that 401 is how an agent finds the sign-in page. See scenarios/agents.md.
+[functions.mcp]
+verify_jwt = false

@@ -77,6 +77,16 @@ const DEFENSE_JERSEY: Record<string, number> = {
   ss: 2,
 }
 
+/** The position a formation slot plays ('x' is a WR, 'cb1' a CB). */
+export function slotPosition(slot: string, side: PlaySide): Position {
+  return side === 'offense' ? (OFFENSE_POSITION[slot] ?? 'WR') : defensePosition(slot)
+}
+
+/** The jersey a slot wears in a drawn play, when it has a usual one. */
+export function slotJersey(slot: string, side: PlaySide): number | undefined {
+  return (side === 'offense' ? OFFENSE_JERSEY : DEFENSE_JERSEY)[slot]
+}
+
 /** Yards per second each line ending runs at. Blocks are short and slow. */
 const SPEED: Record<LineType, number> = {
   route: 6.5,
@@ -132,8 +142,8 @@ function players(d: Diagram, side: PlaySide) {
   const used = new Set<number>()
   return tokens.map((token, i) => {
     const slot = slots[i] || `p${i + 1}`
-    const position = side === 'offense' ? (OFFENSE_POSITION[slot] ?? 'WR') : defensePosition(slot)
-    let jersey = (side === 'offense' ? OFFENSE_JERSEY[slot] : DEFENSE_JERSEY[slot]) ?? 30 + i
+    const position = slotPosition(slot, side)
+    let jersey = slotJersey(slot, side) ?? 30 + i
     while (used.has(jersey)) jersey += 1
     used.add(jersey)
     return {

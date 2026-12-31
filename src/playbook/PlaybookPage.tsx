@@ -1062,6 +1062,7 @@ export function PlaybookPage() {
                         <button
                           type="button"
                           className="playbook-action"
+                          aria-label={`Assign ${folder.name}`}
                           aria-expanded={panel?.kind === 'assign' && panel.folderId === folder.id}
                           onClick={() =>
                             setPanel(
@@ -1077,6 +1078,7 @@ export function PlaybookPage() {
                       <button
                         type="button"
                         className="playbook-action"
+                        aria-label={`Rename ${folder.name}`}
                         onClick={() => {
                           setRenaming(folder.id)
                           setDraftName(folder.name)
@@ -1087,6 +1089,7 @@ export function PlaybookPage() {
                       <button
                         type="button"
                         className="playbook-action"
+                        aria-label={`Delete ${folder.name}`}
                         onClick={() => setConfirmDelete(folder.id)}
                       >
                         Delete
@@ -1158,6 +1161,7 @@ export function PlaybookPage() {
                   <button
                     type="button"
                     className="playbook-action"
+                    aria-label={`Restore ${play.name}`}
                     onClick={() => void commitRestore(play.id)}
                   >
                     Restore
@@ -1167,6 +1171,7 @@ export function PlaybookPage() {
                   <button
                     type="button"
                     className="playbook-action"
+                    aria-label={`Rename ${play.name}`}
                     onClick={() => {
                       setRenaming(play.id)
                       setDraftName(play.name)
@@ -1179,6 +1184,7 @@ export function PlaybookPage() {
                   <button
                     type="button"
                     className="playbook-action"
+                    aria-label={`Remove from folder: ${play.name}`}
                     onClick={() => void commitRemove(play.id)}
                   >
                     Remove from folder
@@ -1188,6 +1194,7 @@ export function PlaybookPage() {
                   <button
                     type="button"
                     className="playbook-action"
+                    aria-label={`Delete ${play.name}`}
                     onClick={() => void commitDelete(play.id)}
                   >
                     Delete

@@ -55,14 +55,32 @@ function zigzag(a: Pt, b: Pt, amp: number, wave: number): number[] {
  * `unit` is the token radius, which sizes caps, arrowheads and dashes. The line starts at the
  * token's edge, not its centre.
  */
-export function lineShape(type: LineType, from: Pt, to: Pt, unit: number): LineShape {
-  const d = sub(to, from)
+/** `via` holds the bends of a route drawn in several steps, in order. A dragged line has none. */
+export function lineShape(
+  type: LineType,
+  from: Pt,
+  to: Pt,
+  unit: number,
+  via: readonly Pt[] = [],
+): LineShape {
+  // Bends on top of each other have no direction, so they are left out.
+  const bends = via.filter(
+    (p, i) => len(sub(p, via[i - 1] ?? from)) > 0.01 && len(sub(to, p)) > 0.01,
+  )
+  const last = bends[bends.length - 1] ?? from
+  const d = sub(to, last)
   const total = len(d)
-  if (total < unit * MIN_LINE_RADII) return { parts: [] }
+  if (bends.length === 0 && total < unit * MIN_LINE_RADII) return { parts: [] }
   const ux = d.x / total
   const uy = d.y / total
-  const a: Pt = { x: from.x + ux * unit * 1.05, y: from.y + uy * unit * 1.05 }
+  const first = sub(bends[0] ?? to, from)
+  const away = len(first)
+  const a: Pt = {
+    x: from.x + (first.x / away) * unit * 1.05,
+    y: from.y + (first.y / away) * unit * 1.05,
+  }
   const b = to
+  const mids = bends.flatMap((p) => [p.x, p.y])
   // A slim arrowhead: about 12px long and 10 wide next to a 13px-radius token.
   const head = unit * 0.95
   const arrowAt = (): number[] => {
@@ -81,24 +99,38 @@ export function lineShape(type: LineType, from: Pt, to: Pt, unit: number): LineS
   const shaftEnd: Pt = { x: b.x - ux * head * 0.8, y: b.y - uy * head * 0.8 }
   switch (type) {
     case 'route':
-      return { parts: [{ points: [a.x, a.y, shaftEnd.x, shaftEnd.y] }], arrow: arrowAt() }
+      return { parts: [{ points: [a.x, a.y, ...mids, shaftEnd.x, shaftEnd.y] }], arrow: arrowAt() }
     case 'dashedRoute':
-      return {
-        parts: [{ points: [a.x, a.y, shaftEnd.x, shaftEnd.y], dash: [unit * 0.9, unit * 0.6] }],
-        arrow: arrowAt(),
-      }
-    case 'block':
-      return { parts: [{ points: [a.x, a.y, b.x, b.y] }, cap(b, ux, uy, unit * 0.9)] }
-    case 'path':
-      return { parts: [{ points: [a.x, a.y, b.x, b.y] }] }
-    case 'motion':
-      return { parts: [{ points: zigzag(a, b, unit * 0.35, unit * 1.2) }] }
-    case 'segmentedBlock': {
-      const mid: Pt = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }
       return {
         parts: [
           {
-            points: [a.x, a.y, b.x, b.y],
+            points: [a.x, a.y, ...mids, shaftEnd.x, shaftEnd.y],
+            dash: [unit * 0.9, unit * 0.6],
+          },
+        ],
+        arrow: arrowAt(),
+      }
+    case 'block':
+      return { parts: [{ points: [a.x, a.y, ...mids, b.x, b.y] }, cap(b, ux, uy, unit * 0.9)] }
+    case 'path':
+      return { parts: [{ points: [a.x, a.y, ...mids, b.x, b.y] }] }
+    case 'motion':
+      return {
+        parts: [
+          {
+            points: [a, ...bends].flatMap((p, i) =>
+              zigzag(p, bends[i] ?? b, unit * 0.35, unit * 1.2),
+            ),
+          },
+        ],
+      }
+    case 'segmentedBlock': {
+      const start = bends.length === 0 ? a : last
+      const mid: Pt = { x: (start.x + b.x) / 2, y: (start.y + b.y) / 2 }
+      return {
+        parts: [
+          {
+            points: [a.x, a.y, ...mids, b.x, b.y],
             dash: [unit * 1.1, unit * 0.45, unit * 0.2, unit * 0.45],
           },
           cap(mid, ux, uy, unit * 0.5),
@@ -108,7 +140,7 @@ export function lineShape(type: LineType, from: Pt, to: Pt, unit: number): LineS
     }
     case 'checkRelease':
       return {
-        parts: [{ points: [a.x, a.y, b.x, b.y], dash: [unit * 0.8, unit * 0.55] }],
+        parts: [{ points: [a.x, a.y, ...mids, b.x, b.y], dash: [unit * 0.8, unit * 0.55] }],
         dot: { x: b.x, y: b.y, r: unit * 0.38 },
       }
   }

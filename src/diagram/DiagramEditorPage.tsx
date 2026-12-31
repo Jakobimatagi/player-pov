@@ -56,6 +56,8 @@ import {
 } from './types'
 import { diagramFromFormation } from './formations'
 import { FormationPicker } from './FormationPicker'
+import { PlayTextPanel } from './PlayTextPanel'
+import { playSummary } from '../agent/playText'
 import {
   applyPreset,
   BLANK_LINE,
@@ -523,6 +525,7 @@ function DiagramEditor({
     void navigate(`/watch/draft/${key}`)
   }
   const [formationsOpen, setFormationsOpen] = useState(false)
+  const [textOpen, setTextOpen] = useState(false)
 
   // A signed-in coach drawing outside any playbook: offer the team's books to save it into.
   const fileable = playbookId == null && !demo
@@ -722,6 +725,15 @@ function DiagramEditor({
           >
             Flip Play
           </button>
+          <button
+            type="button"
+            className="dge-dropdown dge-flip"
+            aria-expanded={textOpen}
+            aria-controls="dge-text-panel"
+            onClick={() => setTextOpen(!textOpen)}
+          >
+            Play as text
+          </button>
         </div>
 
         {formationsOpen ? (
@@ -743,8 +755,24 @@ function DiagramEditor({
           </div>
         ) : null}
 
+        {textOpen ? (
+          <PlayTextPanel
+            id="dge-text-panel"
+            key={play?.id}
+            diagram={state.diagram}
+            presets={presetNames}
+            onApply={(diagram) => dispatch({ type: 'replace', diagram })}
+          />
+        ) : null}
+
         <div ref={box} className="dge-canvas">
-          <div className="dge-scene" style={{ width: size.width, height: size.height }}>
+          {/* The canvas has no text of its own, so say what is on it for anyone who can't see it. */}
+          <div
+            className="dge-scene"
+            role="group"
+            aria-label={`Field. ${playSummary(state.diagram, presetNames)} To read or change the play in words, use Play as text.`}
+            style={{ width: size.width, height: size.height }}
+          >
             <DiagramScene
               diagram={state.diagram}
               width={size.width}

@@ -26,6 +26,9 @@ import { DepthChartPage } from '../team/DepthChartPage'
 import { RosterSheetPage } from '../team/RosterSheetPage'
 import { TeamPage } from '../team/TeamPage'
 import { READ_TRAINER_VISIBLE } from '../read/flags'
+import { AGENTS_ENABLED } from '../agents/flags'
+import { AgentsPage } from '../agents/AgentsPage'
+import { ConsentPage } from '../agents/ConsentPage'
 
 /** The old SVG draw board lived at /dev/editor and /draw. Both now open the diagram editor. */
 function ToDiagram() {
@@ -52,6 +55,13 @@ const router = createBrowserRouter([
       { path: '/team/depth', element: <DepthChartPage /> },
       { path: '/team/activity', element: <ActivityPage /> },
       { path: '/team/billing', element: <BillingPage /> },
+      // A coach's own AI agent (see agents/flags.ts).
+      ...(AGENTS_ENABLED
+        ? [
+            { path: '/team/agents', element: <AgentsPage /> },
+            { path: '/oauth/consent', element: <ConsentPage /> },
+          ]
+        : []),
       { path: '/playbook', element: <PlaybookPage /> },
       { path: '/film', element: <FilmPage /> },
       { path: '/chart', element: <ChartImportPage /> },

@@ -9,15 +9,27 @@ function read(path: string) {
 }
 
 describe('hosting', () => {
-  it('serves the Daily Read page at /daily and rewrites every other path to the SPA shell', () => {
+  it('sends the agent connector to its function, /daily to its page and the rest to the SPA shell', () => {
     const vercel = JSON.parse(read('../vercel.json')) as {
       rewrites: { source: string; destination: string }[]
+      headers: { source: string; headers: { key: string; value: string }[] }[]
     }
+    const mcp = 'https://bfaopibbbldsxvjprfdx.supabase.co/functions/v1/mcp'
+    const metadata = `${mcp}/oauth-protected-resource`
     expect(vercel.rewrites).toEqual([
+      { source: '/mcp', destination: mcp },
+      { source: '/mcp/oauth-protected-resource', destination: metadata },
+      { source: '/.well-known/oauth-protected-resource/mcp', destination: metadata },
       { source: '/daily', destination: '/daily/index.html' },
       { source: '/daily/(.*)', destination: '/daily/index.html' },
       { source: '/(.*)', destination: '/index.html' },
     ])
+    // Another site must not be able to frame the page where a coach allows an agent.
+    const consent = vercel.headers.find((rule) => rule.source === '/oauth/consent')
+    expect(consent?.headers).toContainEqual({
+      key: 'Content-Security-Policy',
+      value: "frame-ancestors 'none'",
+    })
   })
 
   it('keeps the free-tier jobs on the documented schedules', () => {

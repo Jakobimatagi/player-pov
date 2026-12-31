@@ -65,6 +65,7 @@ npm run typecheck && npm run lint && npm test && npm run build
 | `players-and-helmet.md`        | Football players and the POV helmet        |
 | `auth.md`                      | Sign in, reset, invite, sign out           |
 | `billing.md`                   | Stripe checkout, portal, webhook, plans    |
+| `agents.md`                    | Coaches’ own AI agents: setup, limits      |
 | `landing.md`                   | Logged-out landing page and plans          |
 | `team-management.md`           | Create team, roster, invites               |
 | `play-compile.md`              | Source compile, looks, validator parity    |

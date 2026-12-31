@@ -13,6 +13,7 @@
     "format": "prettier --write .",
     "test": "vitest run",
     "compile": "tsx src/play/compileCli.ts",
+    "build:connector": "node scripts/build-connector.mjs",
     "fetch-model": "node scripts/fetch-model.mjs"
   },
   "dependencies": {
