@@ -30,7 +30,8 @@ import { findingsForStatus, packetForClip } from './playPackets'
 export type AutoStatus =
   | { state: 'queued' }
   | { state: 'running'; t: number }
-  | { state: 'done'; run: AutoPlay; saved: StoredAuto }
+  /** `saveError`: charted, but the result could not be saved, so a reload would lose it. */
+  | { state: 'done'; run: AutoPlay; saved: StoredAuto; saveError?: string }
   | { state: 'needs'; saved: StoredAuto; message: string; partial: NeedsTap['partial'] }
   | { state: 'skipped'; message: string; kind: SkipPlay['kind']; partial: SkipPlay['partial'] }
   | { state: 'failed'; message: string }
@@ -96,9 +97,9 @@ export function useAutoCharting({
   ai?: AiReaderConfig | null
   /**
    * A play finished, stopped for a tap or was skipped, with the snap the film found when it
-   * found one: the page sets the clip's snap and remembers the play was tried.
+   * found one: the page sets the clip's snap and remembers how the play came out.
    */
-  onSettled?: (clip: ChartClip, snapT: number | null) => void
+  onSettled?: (clip: ChartClip, snapT: number | null, status: AutoStatus) => void
 }) {
   const [status, setStatus] = useState<ReadonlyMap<string, AutoStatus>>(new Map())
   const [aiStatus, setAiStatus] = useState<ReadonlyMap<string, AiStatus>>(new Map())
@@ -192,6 +193,7 @@ export function useAutoCharting({
           : s.state === 'needs' || s.state === 'skipped'
             ? (s.partial.snapT ?? null)
             : null,
+        s,
       )
       if (queue && ai) readWithAi(queue, ai, c, file, s)
     }
@@ -223,6 +225,7 @@ export function useAutoCharting({
           previousKnown = run.yardFrom != null
           field = fieldConfig(run.hashRule)
           const saved = storedFromRun(run)
+          let saveError: string | undefined
           if (!demo && teamId) {
             let tracks = null
             try {
@@ -236,9 +239,11 @@ export function useAutoCharting({
               homography: run.H0,
               chart: { angle: 'Wide', snap: run.spot, auto: saved },
               tracks,
-            }).catch(() => {})
+            }).catch((err: unknown) => {
+              saveError = message(err, 'Could not save this chart.')
+            })
           }
-          afterRun(c, file, { state: 'done', run, saved })
+          afterRun(c, file, { state: 'done', run, saved, ...(saveError ? { saveError } : {}) })
         } catch (err) {
           if (err instanceof DOMException && err.name === 'AbortError') break
           if (err instanceof SkipPlay) {

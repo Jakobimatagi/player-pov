@@ -231,13 +231,17 @@ export function useClipTracking({
   const snapT = clip.snapMs != null ? clip.snapMs / 1000 : null
   const onAngle = media != null && calibration != null && media.angle === calibration.angle
 
-  // A clip tracked before: bring back its calibration and tracks.
+  /** The last finished run of "Chart every play" put in the editor. */
+  const adopted = useRef<AutoPlay | null>(null)
+
+  // A clip tracked before: bring back its calibration and tracks, and draw the play in the editor
+  // unless the clip already has a saved play there.
   useEffect(() => {
     if (demo) return
     let cancelled = false
     loadClipTracks(clip.id).then(
       (row) => {
-        if (cancelled || row == null || row.chart == null) return
+        if (cancelled || adopted.current != null || row == null || row.chart == null) return
         setCalibration({ H: row.homography, angle: row.chart.angle })
         if (row.chart.auto) setAutoSaved(row.chart.auto)
         if (row.chart.snap) {
@@ -245,9 +249,13 @@ export function useClipTracking({
           setDirection(row.chart.snap.direction)
         }
         if (row.tracks) {
-          setResult(decodeTracks(row.tracks))
+          const before = decodeTracks(row.tracks)
+          setResult(before)
           setRestored(true)
           setStep('review')
+          if (clip.playId == null && row.chart.snap) {
+            finish(before, row.chart.snap, row.chart.auto ?? null)
+          }
         }
       },
       () => {},
@@ -255,6 +263,8 @@ export function useClipTracking({
     return () => {
       cancelled = true
     }
+    // Once per clip; finish reads this clip's fields as they are when it opens.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [clip.id, demo])
 
   useEffect(() => () => abort?.abort(), [abort])
@@ -597,7 +607,6 @@ export function useClipTracking({
   }
 
   // "Chart every play" finished this clip while it was open, or before it was opened.
-  const adopted = useRef<AutoPlay | null>(null)
   useEffect(() => {
     if (auto?.state === 'done' && adopted.current !== auto.run) {
       adopted.current = auto.run

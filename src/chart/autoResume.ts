@@ -1,41 +1,55 @@
 /**
- * Which plays of a game "Chart every play" already went through on this computer, so it starts
- * by itself when the clips are opened and, if the page was closed partway, picks up with the
- * plays it hasn't done. The charts themselves save with each clip; this only remembers which
- * plays were tried. Pure apart from the storage passed in.
+ * What "Chart every play" already did in a game, so it starts by itself when the clips are opened
+ * and picks up with the plays it hasn't done. Finished charts are read back from `clip_tracks`.
+ * Plays that stopped for a tap or were skipped as a kick have no row there, so this computer
+ * remembers them. A chart that failed to save is in neither, and runs again.
+ * Pure apart from the storage passed in.
  */
 type Store = Pick<Storage, 'getItem' | 'setItem'>
 
-const key = (gameId: string) => `scheme-hq:auto-charted:${gameId}`
+export interface AutoOutcome {
+  state: 'needs' | 'skipped'
+  message: string
+}
 
-export function triedClips(store: Store | null, gameId: string): Set<string> {
+const key = (gameId: string) => `scheme-hq:auto-outcomes:${gameId}`
+
+const isOutcome = (v: unknown): v is AutoOutcome => {
+  if (v == null || typeof v !== 'object') return false
+  const o = v as Partial<AutoOutcome>
+  return (o.state === 'needs' || o.state === 'skipped') && typeof o.message === 'string'
+}
+
+export function readOutcomes(store: Store | null, gameId: string): Map<string, AutoOutcome> {
   try {
     const raw = store?.getItem(key(gameId))
-    const list: unknown = raw ? JSON.parse(raw) : []
-    return new Set(
-      Array.isArray(list) ? list.filter((v): v is string => typeof v === 'string') : [],
-    )
+    const saved: unknown = raw ? JSON.parse(raw) : {}
+    if (saved == null || typeof saved !== 'object') return new Map()
+    return new Map(Object.entries(saved).filter((e): e is [string, AutoOutcome] => isOutcome(e[1])))
   } catch {
-    return new Set()
+    return new Map()
   }
 }
 
-export function markTried(store: Store | null, gameId: string, clipId: string): void {
+export function rememberOutcome(
+  store: Store | null,
+  gameId: string,
+  clipId: string,
+  outcome: AutoOutcome,
+): void {
   try {
-    const set = triedClips(store, gameId)
-    if (set.has(clipId)) return
-    set.add(clipId)
-    store?.setItem(key(gameId), JSON.stringify([...set]))
+    const all = readOutcomes(store, gameId).set(clipId, outcome)
+    store?.setItem(key(gameId), JSON.stringify(Object.fromEntries(all)))
   } catch {
-    // Private mode or storage full: it just starts over next time.
+    // Private mode or storage full: the play just runs again next time.
   }
 }
 
-/** The plays to chart by themselves: not charted into a play yet, not tried, with a video. */
+/** The plays to chart: not charted into a play yet, not done before, with a video. */
 export function playsToStart<C extends { id: string; playId: string | null }>(
   clips: readonly C[],
-  tried: ReadonlySet<string>,
+  done: { has: (clipId: string) => boolean },
   hasVideo: (c: C) => boolean,
 ): C[] {
-  return clips.filter((c) => c.playId == null && !tried.has(c.id) && hasVideo(c))
+  return clips.filter((c) => c.playId == null && !done.has(c.id) && hasVideo(c))
 }
