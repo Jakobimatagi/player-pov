@@ -6,3 +6,6 @@
 .env.keys
 .env.local
 .env.*.local
+
+# Built from src/agent by `npm run build:connector`
+functions/mcp/connector.js

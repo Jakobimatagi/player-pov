@@ -6,3 +6,4 @@ public
 docs/play-charting.md
 docs/v2-data-model.md
 .claude
+supabase/functions/mcp/connector.js

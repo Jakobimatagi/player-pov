@@ -686,3 +686,45 @@
   font-size: 13px;
   max-width: 100%;
 }
+
+/* The drawing as text, above the field. */
+.dge-text {
+  display: grid;
+  gap: 10px;
+  padding: 14px 20px;
+  border-bottom: 1px solid var(--border);
+}
+
+.dge-text-help {
+  margin: 0;
+  max-width: 80ch;
+  color: var(--muted-foreground);
+  font-size: 13px;
+}
+
+.dge-text-box {
+  width: 100%;
+  padding: 10px 12px;
+  border: 1px solid var(--input);
+  border-radius: 6px;
+  background: var(--background);
+  color: var(--foreground);
+  font-family: ui-monospace, monospace;
+  font-size: 13px;
+  line-height: 1.5;
+  resize: vertical;
+}
+
+.dge-text-errors {
+  margin: 0;
+  padding-left: 18px;
+  color: var(--destructive);
+  font-size: 13px;
+}
+
+.dge-text-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}

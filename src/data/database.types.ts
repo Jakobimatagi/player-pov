@@ -604,6 +604,17 @@ export type Database = {
         Update: Record<string, never>
         Relationships: []
       }
+      agent_seats: {
+        Row: {
+          team_id: string
+          user_id: string
+          created_at: string
+          expires_at: string | null
+        }
+        Insert: never
+        Update: never
+        Relationships: []
+      }
       clip_tracks: {
         Row: {
           clip_id: string

@@ -8,7 +8,14 @@ import tseslint from 'typescript-eslint'
 export default tseslint.config(
   {
     // .claude/ holds local agent worktrees (whole repo copies) that would otherwise be linted too.
-    ignores: ['dist/**', 'node_modules/**', 'coverage/**', 'public/**', '.claude/**'],
+    ignores: [
+      'dist/**',
+      'node_modules/**',
+      'coverage/**',
+      'public/**',
+      '.claude/**',
+      'supabase/functions/mcp/connector.js',
+    ],
   },
   eslint.configs.recommended,
   ...tseslint.configs.recommended,

@@ -4,6 +4,7 @@ import { CoachLayout } from '../app/CoachLayout'
 import type { AuthSnap } from '../auth/session'
 import { cn } from '@/lib/utils'
 import { accountLabel } from '@/lib/account'
+import { AGENTS_ENABLED } from '../agents/flags'
 
 const TEAM_TABS = [
   { to: '/team', label: 'Members', end: true },
@@ -11,9 +12,10 @@ const TEAM_TABS = [
   { to: '/team/depth', label: 'Depth chart', end: false },
   { to: '/team/activity', label: 'Activity', end: false },
   { to: '/team/billing', label: 'Billing', end: false },
-] as const
+  ...(AGENTS_ENABLED ? [{ to: '/team/agents', label: 'Agents', end: false }] : []),
+]
 
-/** Team sub-pages: Members, Roster sheet, Depth chart, Activity, Billing. */
+/** Team sub-pages: Members, Roster sheet, Depth chart, Activity, Billing, and Agents when it is on. */
 export function TeamTabs() {
   return (
     <nav className="-mb-px flex gap-1 overflow-x-auto" aria-label="Team">

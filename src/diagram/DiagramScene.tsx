@@ -204,6 +204,7 @@ function Strokes({
   type,
   from,
   to,
+  via,
   color,
   unit,
   selected,
@@ -214,12 +215,13 @@ function Strokes({
   type: LineType
   from: Pt
   to: Pt
+  via?: readonly Pt[]
   color: string
   unit: number
   selected: boolean
   ghost?: boolean
 }) {
-  const shape = lineShape(type, from, to, unit)
+  const shape = lineShape(type, from, to, unit, via)
   const width = Math.max(1.5, unit * (selected ? 0.3 : 0.19))
   const stroke = ghost || selected ? palette.select : color
   return (
@@ -395,6 +397,7 @@ export const DiagramScene = memo(function DiagramScene({
                 type={line.type}
                 from={{ x: player.x * width, y: player.y * height }}
                 to={{ x: end.x * width, y: end.y * height }}
+                via={line.points.slice(0, -1).map((p) => ({ x: p.x * width, y: p.y * height }))}
                 color={lineHex(line.color, { white: palette.lineWhite, black: palette.lineBlack })}
                 unit={unit}
                 selected={picked.has(line.id)}
