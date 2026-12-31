@@ -20,9 +20,10 @@ import {
 import { Button } from '@/components/ui/button'
 import { fieldConfig } from '../field/fieldConfig'
 import { useAutoCharting, teamColors, type AutoStatus } from './useAutoCharting'
-import { SURE_SNAP, type TeamColors } from '../film/autoPlay'
+import { autoMark, type AutoMark } from './autoMark'
+import type { TeamColors } from '../film/autoPlay'
 import { autoResultsFile } from './autoResults'
-import { markTried, playsToStart, triedClips } from './autoResume'
+import { playsToStart, readOutcomes, rememberOutcome, type AutoOutcome } from './autoResume'
 import { aiTestSetEnabled } from './aiTestSet'
 import { AiTestPanel } from './AiTestPanel'
 import { loadGameColors, type GameColors } from '../film/gameColors'
@@ -32,7 +33,7 @@ import { cn } from '@/lib/utils'
 import { CoachLayout } from '../app/CoachLayout'
 import { getAuthSnap, startAuth, subscribeAuth } from '../auth/session'
 import { loadChartGame, setClipSnap, type ChartGame } from '../data/chart'
-import { recordSnapCorrection } from '../data/clipTracks'
+import { loadSavedCharts, recordSnapCorrection, type SavedChart } from '../data/clipTracks'
 import { listFolders } from '../data/plays'
 import { downloadClipVideo, storedClipIds } from '../data/clipVideos'
 import { supabase } from '../data/supabase'
@@ -101,6 +102,14 @@ export function ChartPage() {
   const [folders, setFolders] = useState<Folder[]>([])
   const [snapBusy, setSnapBusy] = useState(false)
   const [snapError, setSnapError] = useState<string | null>(null)
+  // Charts saved on an earlier visit; null until they are read.
+  const [savedCharts, setSavedCharts] = useState<ReadonlyMap<string, SavedChart> | null>(() =>
+    demo ? new Map() : null,
+  )
+  const [savedError, setSavedError] = useState<string | null>(null)
+  const [outcomes, setOutcomes] = useState<ReadonlyMap<string, AutoOutcome>>(() =>
+    readOutcomes(typeof localStorage === 'undefined' ? null : localStorage, gameId),
+  )
   const [taps, setTaps] = useState<TapStats>(() => tapStats(readTapLog()))
 
   useEffect(() => {
@@ -112,7 +121,17 @@ export function ChartPage() {
     let cancelled = false
     loadChartGame(gameId).then(
       (g) => {
-        if (!cancelled) setGame(g)
+        if (cancelled) return
+        setGame(g)
+        loadSavedCharts(g.clips.map((c) => c.id)).then(
+          (saved) => {
+            // Keep anything charted while this was loading.
+            if (!cancelled) setSavedCharts((now) => new Map([...saved, ...(now ?? [])]))
+          },
+          (err: unknown) => {
+            if (!cancelled) setSavedError(message(err, 'Could not read the saved charts.'))
+          },
+        )
       },
       (err: unknown) => {
         if (!cancelled) setLoadError(message(err, 'Could not open that game.'))
@@ -203,22 +222,33 @@ export function ChartPage() {
     // The model's second look at each play. Null runs no model. To try one, pass
     // { reader, model } with a PlayReader from film/aiPass.ts.
     ai: null,
-    onSettled: (c, snapT) => {
-      markTried(storage, gameId, c.id)
+    onSettled: (c, snapT, s) => {
+      if (s.state === 'done' && s.saveError == null && !demo) {
+        const chart = { snapConfidence: s.run.snapConfidence, kickGuess: s.run.kickGuess }
+        setSavedCharts((m) => new Map(m ?? []).set(c.id, chart))
+      } else if (s.state === 'needs' || s.state === 'skipped') {
+        const outcome: AutoOutcome = { state: s.state, message: s.message }
+        rememberOutcome(storage, gameId, c.id, outcome)
+        setOutcomes((m) => new Map(m).set(c.id, outcome))
+      }
       // The film's snap, set on the clip when the coach hasn't set one.
       if (snapT != null && c.snapMs == null) void saveSnap(c, snapFromTime(c, snapT), 'auto')
     },
   })
-  // Chart by themselves: once the clips are open, every play not charted or tried yet.
+  const settled = {
+    has: (id: string) => savedCharts?.has(id) === true || outcomes.has(id),
+  }
+  const left = files == null ? [] : playsToStart(clips, settled, (c) => wideFile(c) != null)
+  // Chart by themselves: once the clips are open and the saved charts are read, the rest.
   const autoStarted = useRef(false)
   useEffect(() => {
     if (autoStarted.current || autoRun.running || files == null || clips.length === 0) return
-    const todo = playsToStart(clips, triedClips(storage, gameId), (c) => wideFile(c) != null)
+    if (savedCharts == null) return
     autoStarted.current = true
-    if (todo.length > 0) void autoRun.runAll(todo)
+    if (left.length > 0) void autoRun.runAll(left)
     // Runs once per opened export; the rest are read when it runs.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [files, clips.length, matched])
+  }, [files, clips.length, matched, savedCharts])
   // The detector runs in this tab: closing it stops the run, so ask first.
   useEffect(() => {
     if (!autoRun.running) return
@@ -228,13 +258,20 @@ export function ChartPage() {
     window.addEventListener('beforeunload', warn)
     return () => window.removeEventListener('beforeunload', warn)
   }, [autoRun.running])
-  const autoDone = [...autoRun.status.values()].filter((v) => v.state === 'done').length
-  const autoNeeds = [...autoRun.status.values()].filter((v) => v.state === 'needs').length
-  const autoSkipped = [...autoRun.status.values()].filter((v) => v.state === 'skipped').length
+  // One mark per play: this visit's run, else what an earlier visit left.
+  const marks = new Map<string, AutoMark>()
+  for (const c of clips) {
+    const mark = autoMark(autoRun.status.get(c.id), savedCharts?.get(c.id), outcomes.get(c.id))
+    if (mark) marks.set(c.id, mark)
+  }
+  const countMarks = (...want: AutoMark[]) =>
+    [...marks.values()].filter((m) => want.includes(m)).length
+  const autoDone = countMarks('charted', 'check', 'unsaved')
+  const autoNeeds = countMarks('needs')
+  const autoSkipped = countMarks('kick')
   // Charted, but with a close call on the snap or a kick look: worth a quick look.
-  const autoCheck = [...autoRun.status.values()].filter(
-    (v) => v.state === 'done' && (v.run.snapConfidence < SURE_SNAP || v.run.kickGuess != null),
-  ).length
+  const autoCheck = countMarks('check')
+  const autoUnsaved = countMarks('unsaved')
 
   function saveAutoResults() {
     const blob = new Blob(
@@ -349,253 +386,285 @@ export function ChartPage() {
       ) : clips.length === 0 ? (
         <p className="text-sm text-muted-foreground">This game has no plays yet.</p>
       ) : (
-        <div className="grid min-w-0 gap-5 lg:grid-cols-[11rem_minmax(0,1.25fr)_minmax(17rem,1fr)] lg:items-start">
-          <aside aria-label="Plays" className="grid min-w-0 gap-3">
-            {demo ? (
-              <p className="rounded-lg border border-dashed px-3 py-2 text-xs text-muted-foreground">
-                Example mode. Nothing is saved.
-              </p>
-            ) : null}
-            <div className="grid grid-cols-3 gap-2 lg:grid-cols-1">
-              <label className="grid gap-1 text-xs font-medium">
-                Side
-                <select
-                  className={SELECT}
-                  value={filter.side}
-                  onChange={(e) =>
-                    setFilter({ ...filter, side: e.target.value as ClipFilter['side'] })
-                  }
-                >
-                  <option value="all">All</option>
-                  {options.sides.map((s) => (
-                    <option key={s} value={s}>
-                      {SIDE_LABEL[s]}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <label className="grid gap-1 text-xs font-medium">
-                Down
-                <select
-                  className={SELECT}
-                  value={String(filter.down)}
-                  onChange={(e) =>
-                    setFilter({
-                      ...filter,
-                      down: e.target.value === 'all' ? 'all' : Number(e.target.value),
-                    })
-                  }
-                >
-                  <option value="all">All</option>
-                  {options.downs.map((d) => (
-                    <option key={d} value={d}>
-                      {d}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <label className="grid gap-1 text-xs font-medium">
-                Formation
-                <select
-                  className={SELECT}
-                  value={filter.formation}
-                  onChange={(e) => setFilter({ ...filter, formation: e.target.value })}
-                >
-                  <option value="all">All</option>
-                  {options.formations.map((f) => (
-                    <option key={f} value={f}>
-                      {f}
-                    </option>
-                  ))}
-                </select>
-              </label>
-            </div>
-            {files != null ? (
-              <div className="grid gap-1.5 rounded-lg border px-2.5 py-2">
-                {autoRun.running ? (
-                  <Button size="sm" variant="outline" onClick={autoRun.stop}>
-                    <Loader2 className="animate-spin" /> Stop charting
-                  </Button>
-                ) : (
-                  <Button size="sm" onClick={() => void autoRun.runAll()}>
-                    <Sparkles /> Chart every play
-                  </Button>
-                )}
-                {autoRun.status.size > 0 ? (
-                  <p className="text-xs text-muted-foreground tabular-nums" role="status">
-                    {autoDone} charted with no taps · {autoNeeds} need a tap
-                    {autoSkipped ? ` · ${autoSkipped} special teams skipped` : ''}
-                    {autoCheck ? ` · ${autoCheck} to check` : ''}
-                    {autoRun.running ? '. Keep this page open while it charts.' : ''}
-                  </p>
-                ) : (
-                  <p className="text-xs text-muted-foreground">
-                    Starts by itself when the clips open: finds the snap, field, players, formation,
-                    routes and play type on every play. Keep this page open while it runs; if you
-                    close it, it picks up with the plays it hasn&apos;t done the next time you open
-                    the game.
-                    {colors
-                      ? ''
-                      : ' Jersey colours from loading the game help it tell the teams apart.'}
-                  </p>
-                )}
-                {autoDone + autoNeeds > 0 && !autoRun.running ? (
-                  <Button size="sm" variant="ghost" onClick={saveAutoResults}>
-                    <Download /> Save results
-                  </Button>
-                ) : null}
+        <div className="@container">
+          {/* Sized by the room next to the sidebar, not the window: one, two, then three columns. */}
+          <div className="grid min-w-0 grid-cols-1 gap-5 @2xl:grid-cols-[11rem_minmax(0,1fr)] @2xl:items-start @4xl:grid-cols-[11rem_minmax(0,1.25fr)_minmax(17rem,1fr)]">
+            <aside
+              aria-label="Plays"
+              className="flex min-w-0 flex-col gap-3 @2xl:sticky @2xl:top-24 @2xl:row-span-2 @2xl:max-h-[calc(100svh-7rem)] @4xl:row-span-1"
+            >
+              {demo ? (
+                <p className="rounded-lg border border-dashed px-3 py-2 text-xs text-muted-foreground">
+                  Example mode. Nothing is saved.
+                </p>
+              ) : null}
+              <div className="grid grid-cols-3 gap-2 @2xl:grid-cols-1">
+                <label className="grid gap-1 text-xs font-medium">
+                  Side
+                  <select
+                    className={SELECT}
+                    value={filter.side}
+                    onChange={(e) =>
+                      setFilter({ ...filter, side: e.target.value as ClipFilter['side'] })
+                    }
+                  >
+                    <option value="all">All</option>
+                    {options.sides.map((s) => (
+                      <option key={s} value={s}>
+                        {SIDE_LABEL[s]}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label className="grid gap-1 text-xs font-medium">
+                  Down
+                  <select
+                    className={SELECT}
+                    value={String(filter.down)}
+                    onChange={(e) =>
+                      setFilter({
+                        ...filter,
+                        down: e.target.value === 'all' ? 'all' : Number(e.target.value),
+                      })
+                    }
+                  >
+                    <option value="all">All</option>
+                    {options.downs.map((d) => (
+                      <option key={d} value={d}>
+                        {d}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label className="grid gap-1 text-xs font-medium">
+                  Formation
+                  <select
+                    className={SELECT}
+                    value={filter.formation}
+                    onChange={(e) => setFilter({ ...filter, formation: e.target.value })}
+                  >
+                    <option value="all">All</option>
+                    {options.formations.map((f) => (
+                      <option key={f} value={f}>
+                        {f}
+                      </option>
+                    ))}
+                  </select>
+                </label>
               </div>
-            ) : null}
-            {aiTest && files != null ? (
-              <AiTestPanel
-                gameId={gameId}
-                gameTitle={game?.title ?? 'game'}
-                clips={clips}
-                clip={clip}
-                status={autoRun.status}
-                fileFor={wideFile}
-              />
-            ) : null}
-            <p className="text-xs text-muted-foreground tabular-nums">
-              {shown.length} of {clips.length} plays · {clips.filter((c) => c.playId).length}{' '}
-              charted
-            </p>
-            {taps.hand.plays + taps.tracked.plays > 0 ? (
-              <p className="text-xs text-muted-foreground tabular-nums" data-testid="tap-stats">
-                Taps per play (median):{' '}
-                {taps.hand.median != null ? `by hand ${taps.hand.median} (${taps.hand.plays})` : ''}
-                {taps.hand.median != null && taps.tracked.median != null ? ' · ' : ''}
-                {taps.tracked.median != null
-                  ? `tracked ${taps.tracked.median} (${taps.tracked.plays})`
-                  : ''}
-              </p>
-            ) : null}
-            <ul className="grid max-h-56 gap-1 overflow-y-auto pr-1 lg:max-h-[calc(100svh-16rem)]">
-              {shown.map((c) => {
-                const active = c.id === clip?.id
-                return (
-                  <li key={c.id}>
-                    <button
-                      type="button"
-                      aria-current={active ? 'true' : undefined}
-                      onClick={() => setClipId(c.id)}
-                      className={cn(
-                        'grid w-full gap-0.5 rounded-lg border px-2.5 py-1.5 text-left text-sm',
-                        active ? 'border-primary bg-primary/10' : 'hover:bg-muted',
-                      )}
+              {files != null ? (
+                <div className="grid gap-1.5 rounded-lg border px-2.5 py-2">
+                  {autoRun.running ? (
+                    <Button size="sm" variant="outline" onClick={autoRun.stop}>
+                      <Loader2 className="animate-spin" /> Stop charting
+                    </Button>
+                  ) : (
+                    <Button
+                      size="sm"
+                      disabled={savedCharts == null && savedError == null}
+                      onClick={() => void autoRun.runAll(left.length > 0 ? left : undefined)}
                     >
-                      <span className="flex items-center justify-between gap-2 font-medium">
-                        Play {c.playNumber ?? '?'}
-                        {c.playId ? (
-                          <CheckCircle2 className="size-4 text-primary" aria-label="Charted" />
-                        ) : (
-                          <AutoBadge status={autoRun.status.get(c.id)} />
-                        )}
-                      </span>
-                      <span className="truncate text-xs text-muted-foreground">
-                        {[situation(c), c.formation].filter(Boolean).join(' · ') || 'No breakdown'}
-                      </span>
-                    </button>
-                  </li>
-                )
-              })}
-            </ul>
-          </aside>
-
-          {clip == null ? (
-            <>
-              <section aria-label="Clip" className="min-w-0">
-                <p className="text-sm text-muted-foreground">No plays match these filters.</p>
-              </section>
-              <section aria-label="Chart" className="min-w-0" />
-            </>
-          ) : (
-            <ClipWorkspace
-              key={`${clip.id}:${templates.loaded ? 1 : 0}`}
-              clip={clip}
-              files={files == null ? null : clipFiles}
-              dropzone={
-                <div
-                  onDragOver={(e) => {
-                    e.preventDefault()
-                    setDragging(true)
-                  }}
-                  onDragLeave={() => setDragging(false)}
-                  onDrop={onDrop}
-                  className={cn(
-                    'grid aspect-video place-content-center gap-3 rounded-xl border border-dashed bg-card p-4 text-center',
-                    dragging && 'border-primary bg-primary/5',
+                      <Sparkles />{' '}
+                      {left.length === 0
+                        ? 'Chart all again'
+                        : left.length < clips.length
+                          ? `Chart the other ${left.length}`
+                          : 'Chart every play'}
+                    </Button>
                   )}
-                >
-                  <p className="text-sm font-medium">
-                    Open this game’s Hudl export to play its clips
-                  </p>
-                  <p className="text-xs text-muted-foreground">
-                    Drop the zip or its folder. The clips are read on this computer and never
-                    uploaded.
-                  </p>
-                  <div className="flex flex-wrap justify-center gap-2">
-                    <label className="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-lg bg-primary px-3 text-sm font-medium text-primary-foreground hover:bg-primary/90">
-                      <FileArchive className="size-4" /> Choose zip
-                      <input
-                        type="file"
-                        accept=".zip,application/zip"
-                        className="sr-only"
-                        disabled={opening}
-                        onChange={(e) => {
-                          const zip = e.target.files?.[0]
-                          e.target.value = ''
-                          if (zip)
-                            void open(async () => ({
-                              files: await filesFromZip(zip),
-                              name: zip.name,
-                            }))
-                        }}
-                      />
-                    </label>
-                    <label className="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-lg border border-control bg-background px-3 text-sm font-medium hover:bg-muted">
-                      <FolderOpen className="size-4" /> Choose folder
-                      <input
-                        type="file"
-                        className="sr-only"
-                        disabled={opening}
-                        {...{ webkitdirectory: '' }}
-                        onChange={(e) => {
-                          const list = [...(e.target.files ?? [])]
-                          e.target.value = ''
-                          const folder = list[0]?.webkitRelativePath.split('/')[0] ?? ''
-                          if (list.length)
-                            void open(async () => ({ files: filesFromFolder(list), name: folder }))
-                        }}
-                      />
-                    </label>
-                  </div>
-                  {opening ? <p className="text-xs text-muted-foreground">Reading…</p> : null}
-                  {openError ? (
-                    <p role="alert" className="text-sm text-destructive">
-                      {openError}
+                  {autoDone + autoNeeds + autoSkipped > 0 || autoRun.running ? (
+                    <p className="text-xs text-muted-foreground tabular-nums" role="status">
+                      {autoDone} charted with no taps · {autoNeeds} need a tap
+                      {autoSkipped ? ` · ${autoSkipped} special teams skipped` : ''}
+                      {autoCheck ? ` · ${autoCheck} to check` : ''}
+                      {autoRun.running ? '. Keep this page open while it charts.' : ''}
+                    </p>
+                  ) : (
+                    <p className="text-xs text-muted-foreground">
+                      Starts by itself when the clips open: finds the snap, field, players,
+                      formation, routes and play type on every play. Keep this page open while it
+                      runs; if you close it, it picks up with the plays it hasn&apos;t done the next
+                      time you open the game.
+                      {colors
+                        ? ''
+                        : ' Jersey colours from loading the game help it tell the teams apart.'}
+                    </p>
+                  )}
+                  {autoUnsaved > 0 ? (
+                    <p role="alert" className="text-xs text-destructive">
+                      {autoUnsaved} charted but not saved. They run again next time you open the
+                      clips.
                     </p>
                   ) : null}
+                  {autoRun.status.size > 0 && !autoRun.running ? (
+                    <Button size="sm" variant="ghost" onClick={saveAutoResults}>
+                      <Download /> Save results
+                    </Button>
+                  ) : null}
                 </div>
-              }
-              snapBusy={snapBusy}
-              snapError={snapError}
-              onSnap={(ms, by) => void saveSnap(clip, ms, by)}
-              teamId={teamId}
-              demo={demo}
-              templates={templates.templates}
-              folders={folders}
-              onCharted={(playId) => updateClip(clip.id, { playId })}
-              auto={autoRun.status.get(clip.id)}
-              colors={colors}
-              hashRule={hashRule}
-              onTapsRecorded={() => setTaps(tapStats(readTapLog()))}
-              onStepClip={(dir) => {
-                const next = shown[shown.findIndex((c) => c.id === clip.id) + dir]
-                if (next != null && shown.some((c) => c.id === clip.id)) setClipId(next.id)
-              }}
-            />
-          )}
+              ) : null}
+              {aiTest && files != null ? (
+                <AiTestPanel
+                  gameId={gameId}
+                  gameTitle={game?.title ?? 'game'}
+                  clips={clips}
+                  clip={clip}
+                  status={autoRun.status}
+                  fileFor={wideFile}
+                />
+              ) : null}
+              <p className="text-xs text-muted-foreground tabular-nums">
+                {shown.length} of {clips.length} plays · {autoDone} auto-charted ·{' '}
+                {clips.filter((c) => c.playId).length} saved to the playbook
+              </p>
+              {savedError ? (
+                <p role="alert" className="text-xs text-destructive">
+                  {savedError} Reload to see the plays already charted.
+                </p>
+              ) : null}
+              {taps.hand.plays + taps.tracked.plays > 0 ? (
+                <p className="text-xs text-muted-foreground tabular-nums" data-testid="tap-stats">
+                  Taps per play (median):{' '}
+                  {taps.hand.median != null
+                    ? `by hand ${taps.hand.median} (${taps.hand.plays})`
+                    : ''}
+                  {taps.hand.median != null && taps.tracked.median != null ? ' · ' : ''}
+                  {taps.tracked.median != null
+                    ? `tracked ${taps.tracked.median} (${taps.tracked.plays})`
+                    : ''}
+                </p>
+              ) : null}
+              <ul className="grid max-h-56 min-h-0 content-start gap-1 overflow-y-auto overscroll-contain pr-1 @2xl:max-h-none @2xl:flex-1">
+                {shown.map((c) => {
+                  const active = c.id === clip?.id
+                  return (
+                    <li key={c.id}>
+                      <button
+                        type="button"
+                        aria-current={active ? 'true' : undefined}
+                        onClick={() => setClipId(c.id)}
+                        className={cn(
+                          'grid w-full gap-0.5 rounded-lg border px-2.5 py-1.5 text-left text-sm',
+                          active ? 'border-primary bg-primary/10' : 'hover:bg-muted',
+                        )}
+                      >
+                        <span className="flex items-center justify-between gap-2 font-medium">
+                          Play {c.playNumber ?? '?'}
+                          {c.playId ? (
+                            <CheckCircle2 className="size-4 text-primary" aria-label="Charted" />
+                          ) : (
+                            <AutoBadge mark={marks.get(c.id)} />
+                          )}
+                        </span>
+                        <span className="truncate text-xs text-muted-foreground">
+                          {[situation(c), c.formation].filter(Boolean).join(' · ') ||
+                            'No breakdown'}
+                        </span>
+                      </button>
+                    </li>
+                  )
+                })}
+              </ul>
+            </aside>
+
+            {clip == null ? (
+              <>
+                <section aria-label="Clip" className="min-w-0">
+                  <p className="text-sm text-muted-foreground">No plays match these filters.</p>
+                </section>
+                <section aria-label="Chart" className="min-w-0" />
+              </>
+            ) : (
+              <ClipWorkspace
+                key={`${clip.id}:${templates.loaded ? 1 : 0}`}
+                clip={clip}
+                files={files == null ? null : clipFiles}
+                dropzone={
+                  <div
+                    onDragOver={(e) => {
+                      e.preventDefault()
+                      setDragging(true)
+                    }}
+                    onDragLeave={() => setDragging(false)}
+                    onDrop={onDrop}
+                    className={cn(
+                      'grid min-h-60 grid-cols-1 content-center gap-3 rounded-xl border border-dashed bg-card p-4 text-center',
+                      dragging && 'border-primary bg-primary/5',
+                    )}
+                  >
+                    <p className="text-sm font-medium">
+                      Open this game’s Hudl export to play its clips
+                    </p>
+                    <p className="text-xs text-muted-foreground">
+                      Drop the zip or its folder. The clips are read on this computer and never
+                      uploaded.
+                    </p>
+                    <div className="flex flex-wrap justify-center gap-2">
+                      <label className="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-lg bg-primary px-3 text-sm font-medium text-primary-foreground hover:bg-primary/90">
+                        <FileArchive className="size-4" /> Choose zip
+                        <input
+                          type="file"
+                          accept=".zip,application/zip"
+                          className="sr-only"
+                          disabled={opening}
+                          onChange={(e) => {
+                            const zip = e.target.files?.[0]
+                            e.target.value = ''
+                            if (zip)
+                              void open(async () => ({
+                                files: await filesFromZip(zip),
+                                name: zip.name,
+                              }))
+                          }}
+                        />
+                      </label>
+                      <label className="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-lg border border-control bg-background px-3 text-sm font-medium hover:bg-muted">
+                        <FolderOpen className="size-4" /> Choose folder
+                        <input
+                          type="file"
+                          className="sr-only"
+                          disabled={opening}
+                          {...{ webkitdirectory: '' }}
+                          onChange={(e) => {
+                            const list = [...(e.target.files ?? [])]
+                            e.target.value = ''
+                            const folder = list[0]?.webkitRelativePath.split('/')[0] ?? ''
+                            if (list.length)
+                              void open(async () => ({
+                                files: filesFromFolder(list),
+                                name: folder,
+                              }))
+                          }}
+                        />
+                      </label>
+                    </div>
+                    {opening ? <p className="text-xs text-muted-foreground">Reading…</p> : null}
+                    {openError ? (
+                      <p role="alert" className="text-sm text-destructive">
+                        {openError}
+                      </p>
+                    ) : null}
+                  </div>
+                }
+                snapBusy={snapBusy}
+                snapError={snapError}
+                onSnap={(ms, by) => void saveSnap(clip, ms, by)}
+                teamId={teamId}
+                demo={demo}
+                templates={templates.templates}
+                folders={folders}
+                onCharted={(playId) => updateClip(clip.id, { playId })}
+                auto={autoRun.status.get(clip.id)}
+                colors={colors}
+                hashRule={hashRule}
+                onTapsRecorded={() => setTaps(tapStats(readTapLog()))}
+                onStepClip={(dir) => {
+                  const next = shown[shown.findIndex((c) => c.id === clip.id) + dir]
+                  if (next != null && shown.some((c) => c.id === clip.id)) setClipId(next.id)
+                }}
+              />
+            )}
+          </div>
         </div>
       )}
     </CoachLayout>
@@ -670,7 +739,11 @@ function ClipWorkspace({
 
   return (
     <>
-      <section aria-label="Clip" className="grid min-w-0 gap-3" onPointerDownCapture={count}>
+      <section
+        aria-label="Clip"
+        className="grid min-w-0 grid-cols-1 gap-3"
+        onPointerDownCapture={count}
+      >
         {files == null ? (
           dropzone
         ) : (
@@ -726,14 +799,18 @@ function ClipWorkspace({
   )
 }
 
-function AutoBadge({ status }: { status: AutoStatus | undefined }) {
-  if (status == null) return null
-  if (status.state === 'running' || status.state === 'queued')
+function AutoBadge({ mark }: { mark: AutoMark | undefined }) {
+  if (mark == null) return null
+  if (mark === 'busy')
     return <Loader2 className="size-4 animate-spin text-muted-foreground" aria-label="Charting" />
-  if (status.state === 'skipped') return <span className="text-xs text-muted-foreground">Kick</span>
-  if (status.state === 'done' && (status.run.snapConfidence < SURE_SNAP || status.run.kickGuess))
-    return <CircleAlert className="size-4 text-amber-600" aria-label="Charted, check the flag" />
-  if (status.state === 'done')
+  if (mark === 'kick') return <span className="text-xs text-muted-foreground">Kick</span>
+  if (mark === 'charted')
     return <Sparkles className="size-4 text-primary" aria-label="Charted for you, check it" />
-  return <CircleAlert className="size-4 text-amber-600" aria-label="Needs a tap" />
+  const label = {
+    check: 'Charted, check the flag',
+    unsaved: 'Charted, but not saved',
+    needs: 'Needs a tap',
+    failed: 'Charting failed',
+  }[mark]
+  return <CircleAlert className="size-4 text-amber-600" aria-label={label} />
 }

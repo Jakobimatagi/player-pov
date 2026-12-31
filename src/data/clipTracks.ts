@@ -11,7 +11,7 @@ import type { AutoChart, ChartCorrection } from '../vision/autoChart'
 import type { AiResponse } from '../film/aiPass'
 import type { Mat3 } from '../vision/calibrate'
 import type { SnapSpot } from '../vision/seed'
-import type { StoredTracks } from '../vision/trackStore'
+import { halveRate, jsonbBytes, MAX_TRACKS_BYTES, type StoredTracks } from '../vision/trackStore'
 import type { Json } from './database.types'
 import { supabase } from './supabase'
 
@@ -113,6 +113,56 @@ export function clipTracksJson(chart: ChartMeta, tracks: StoredTracks | null): J
   return out as unknown as Json
 }
 
+/**
+ * Pure: the same, thinned until the whole value (labels and tracks) is inside the column's size
+ * limit. Below 1 Hz the tracks are dropped so the labels still save.
+ */
+export function fitClipTracksJson(chart: ChartMeta, tracks: StoredTracks | null): Json {
+  let fitted = tracks
+  while (fitted != null && jsonbBytes(clipTracksJson(chart, fitted)) > MAX_TRACKS_BYTES) {
+    fitted = fitted.hz / 2 >= 1 ? halveRate(fitted) : null
+  }
+  return clipTracksJson(chart, fitted)
+}
+
+/** What the play list shows for a clip charted earlier, without loading its tracks. */
+export interface SavedChart {
+  snapConfidence: number | null
+  kickGuess: string | null
+}
+
+/** Clip ids per request; they go in the URL. */
+const LOOKUP = 100
+
+/** Which of these clips have a saved chart, so a reloaded page shows what was already done. */
+export async function loadSavedCharts(
+  clipIds: readonly string[],
+): Promise<Map<string, SavedChart>> {
+  const out = new Map<string, SavedChart>()
+  for (let i = 0; i < clipIds.length; i += LOOKUP) {
+    const { data, error } = await client()
+      .from('clip_tracks')
+      .select(
+        'clip_id, hz:tracks->tracks->hz, snap_t:tracks->chart->auto->snapT, snap_confidence:tracks->chart->auto->snapConfidence, kick_guess:tracks->chart->auto->>kickGuess',
+      )
+      .in('clip_id', clipIds.slice(i, i + LOOKUP))
+    if (error) throw new Error(error.message)
+    const rows = (data ?? []) as unknown as {
+      clip_id: string
+      hz: number | null
+      snap_t: number | null
+      snap_confidence: number | null
+      kick_guess: string | null
+    }[]
+    for (const r of rows) {
+      // Calibrated by hand but never tracked: not charted yet.
+      if (r.hz == null && r.snap_t == null) continue
+      out.set(r.clip_id, { snapConfidence: r.snap_confidence, kickGuess: r.kick_guess })
+    }
+  }
+  return out
+}
+
 export async function loadClipTracks(clipId: string): Promise<ClipTracksRow | null> {
   const { data, error } = await client()
     .from('clip_tracks')
@@ -134,7 +184,7 @@ export async function saveClipTracks(input: {
   const db = client()
   const row = {
     homography: input.homography.map((v) => Math.fround(v)),
-    tracks: clipTracksJson(input.chart, input.tracks),
+    tracks: fitClipTracksJson(input.chart, input.tracks),
   }
   const { data: updated, error: updateError } = await db
     .from('clip_tracks')

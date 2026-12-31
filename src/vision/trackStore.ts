@@ -57,9 +57,45 @@ export class TracksTooLargeError extends Error {
   }
 }
 
-/** Byte length of the JSON text, as Postgres' `octet_length(tracks::text)` roughly counts it. */
+/**
+ * Byte length of a value as Postgres' `octet_length(value::text)` counts a jsonb: like
+ * `JSON.stringify`, plus a space after every comma and colon between values.
+ */
+export function jsonbBytes(value: unknown): number {
+  let spaces = 0
+  const walk = (v: unknown) => {
+    if (v == null || typeof v !== 'object') return
+    if (Array.isArray(v)) {
+      spaces += Math.max(0, v.length - 1)
+      v.forEach(walk)
+      return
+    }
+    const values = Object.values(v).filter((x) => x !== undefined)
+    spaces += values.length + Math.max(0, values.length - 1)
+    values.forEach(walk)
+  }
+  walk(value)
+  return new TextEncoder().encode(JSON.stringify(value)).length + spaces
+}
+
 export function storedBytes(stored: StoredTracks): number {
-  return new TextEncoder().encode(JSON.stringify(stored)).length
+  return jsonbBytes(stored)
+}
+
+/** The same tracks at half the rate: every other sample. */
+export function halveRate(stored: StoredTracks): StoredTracks {
+  const even = <T>(list: readonly T[]) => list.filter((_, i) => i % 2 === 0)
+  return {
+    ...stored,
+    hz: stored.hz / 2,
+    players: stored.players.map((p) => ({
+      ...p,
+      x: even(p.x),
+      y: even(p.y),
+      c: even(p.c),
+      s: even([...p.s]).join(''),
+    })),
+  }
 }
 
 /**
